@@ -1,11 +1,10 @@
+/** The Voices screen. It is built once and kept, so that samples and choices last while the app is open. */
 import { keep } from './lib/local';
-import './style.css';
+import { preparer } from './audio-ui';
 import { silentWav } from './lib/audio';
 import { SHORT_PASSAGE } from './passages';
 import { binIcon, pauseIcon, playIcon, stopIcon } from './ui/icons';
-import { setUpServiceWorker } from './ui/service-worker';
 import { card, h } from './ui/dom';
-import { tabBar } from './ui/tabs';
 import {
   type Library, type Role, type SavedVoice, assign, findByName, keepVoice, loadLibrary, removeVoice, storeLibrary,
 } from './voice/library';
@@ -68,14 +67,16 @@ const nameOf = (s: VoiceSettings): string =>
 
 // ---------------------------------------------------------------- playing A and B
 
-const maker = new PreviewMaker();
+const maker = new PreviewMaker(preparer.voicebox);
+/** Called just before a sample is heard, so that the book can make way. */
+let onsample: () => void = () => {};
 const player = h('audio', { preload: 'auto' });
 const status = h('p', { className: 'status', role: 'status' });
 const bar = h('progress', { max: 1, 'aria-label': 'Progress' });
 const slots = h('div', { className: 'options', role: 'group', 'aria-label': 'Version' }, ...SLOTS.map((slot) =>
   h('button', { id: `slot-${slot}`, 'aria-label': `Version ${slot}`, onclick: () => show(slot) }, slot)));
 const playButton = h('button', { className: 'small-play', onclick: () => void press(draft.editing) });
-const compareBar = h('div', { className: 'compare', role: 'region', 'aria-label': 'Listen' }, slots, status, playButton, bar);
+export const compareBar = h('div', { className: 'compare', hidden: true, role: 'region', 'aria-label': 'Listen' }, slots, status, playButton, bar);
 
 /** Work on the other version. If one is playing, carry on from the same place with the other. */
 function show(slot: Slot): void {
@@ -135,6 +136,7 @@ async function press(slot: Slot): Promise<void> {
       bar.value = fraction;
     });
     if (controller.signal.aborted) return;
+    void preparer.warm(); // Lets go of the voice's memory after a while.
     // Another version of the same words carries on from the same place.
     const place = loaded?.text === text && !player.ended && player.duration ? player.currentTime / player.duration : 0;
     const old = loaded?.url;
@@ -157,6 +159,7 @@ async function press(slot: Slot): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  onsample();
   if (player.ended) player.currentTime = 0;
   try {
     await player.play();
@@ -334,10 +337,7 @@ function savedCard(): HTMLElement {
   return el;
 }
 
-const app = document.querySelector<HTMLElement>('#app')!;
-const tabs = tabBar('./');
-tabs.show('voices');
-document.body.append(compareBar, tabs.node);
+const root = h('div', { className: 'studio' });
 
 /** Save, then refresh what depends on the settings. `whole` also rebuilds the controls. */
 function changed(whole = false): void {
@@ -352,26 +352,37 @@ function changed(whole = false): void {
 
 function render(): void {
   const focus = document.activeElement?.id;
-  const scrolled = [...app.querySelectorAll('.strip')].map((el) => [el.id, el.scrollLeft] as const);
+  const scrolled = [...root.querySelectorAll('.strip')].map((el) => [el.id, el.scrollLeft] as const);
   updateHero();
-  app.replaceChildren(
-    h('header', { className: 'unseen' }, h('h1', {}, 'Voices')),
+  root.replaceChildren(
+    h('header', { className: 'unseen' }, h('h1', { tabIndex: -1 }, 'Voices')),
     h('div', { className: 'hero' }, h('div', { className: 'ring' }, orb), heroName, heroAbout),
     voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
   for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
-async function begin(): Promise<void> {
+/** The screen, with the voices as they are now: a book's page can change who reads. */
+export function studioScreen(beforeSample: () => void): HTMLElement {
+  onsample = beforeSample;
+  library = loadLibrary();
+  if (!self.crossOriginIsolated && import.meta.env.PROD) message = 'Samples will be slow. Close the app fully and open it again.';
   render();
   updateBar();
-  const chosen = app.querySelector<HTMLElement>('.people [aria-pressed="true"]');
-  if (chosen) chosen.parentElement!.scrollLeft = chosen.offsetLeft - chosen.parentElement!.clientWidth / 2 + chosen.offsetWidth / 2;
-  await setUpServiceWorker();
-  if (!self.crossOriginIsolated && import.meta.env.PROD) {
-    message = 'Samples will be slow. Close the app fully and open it again.';
-    updateBar();
-  }
+  return root;
 }
 
-void begin();
+/** Call once it is on the screen. */
+export function showChosen(): void {
+  const chosen = root.querySelector<HTMLElement>('.people [aria-pressed="true"]');
+  if (chosen) chosen.parentElement!.scrollLeft = chosen.offsetLeft - chosen.parentElement!.clientWidth / 2 + chosen.offsetWidth / 2;
+}
+
+/** Stop any sample: the user has left, or the book is playing again. */
+export function hushStudio(): void {
+  making?.controller.abort();
+  making = null;
+  player.pause();
+  updateBar();
+}
+export const sampleSounding = (): boolean => !!loaded && !player.paused;

@@ -71,7 +71,7 @@ in the other, so pick one and stay with it.
 | Storage: limits, clean-up, settings | `src/storage-ui.ts`, `src/books/room.ts`, `src/settings.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
-| The voice studio (`studio.html`) | `src/studio.ts` |
+| The Voices screen | `src/studio.ts` |
 | Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
 | Pauses and tone, applied while audio is made | `src/voice/pauses.ts`, `tone.ts` |
 | The voice test from phase 1 (`test.html`) | `src/test-page.ts`, `src/bench/` |
@@ -110,7 +110,8 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 
 - Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Pronunciations and Storage).
   The bar is hidden in the player and while reading.
-- Voices is a separate page, so opening it stops the book and any chapter being made. Both carry on from where they were.
+- A book keeps playing on every screen. Playing a sample under Voices pauses it. Samples and chapters share one
+  copy of the voice and take turns, so chapters are still being made meanwhile.
 
 ## Playing
 

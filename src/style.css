@@ -304,8 +304,13 @@ button:has(> svg + span), .current button { display: flex; align-items: center; 
 .tabbed { scroll-padding-bottom: 13rem; }
 .tabbed .mini, .tabbed .compare { bottom: calc(0.6rem + env(safe-area-inset-bottom) * 0.6 + 64px + 0.5rem); }
 
+/* While the book plays, its bar sits above the one for samples. */
+.tabbed:has(.compare:not([hidden])) .mini { bottom: calc(0.6rem + env(safe-area-inset-bottom) * 0.6 + 64px + 0.5rem + 62px + 0.5rem); }
+.tabbed:has(.compare:not([hidden])):has(.mini:not([hidden])) main { padding-bottom: 18rem; }
+
 /* Voices */
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.studio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .hero { display: grid; justify-items: center; text-align: center; gap: 0.2rem; margin-top: 1rem; }
 .hero h2 { font-size: 1.9rem; letter-spacing: -0.026em; margin-top: 1.4rem; }
 .hero .quiet::first-letter { text-transform: uppercase; }
