@@ -39,6 +39,7 @@ export async function loadTracks(book: Book): Promise<void> {
 }
 const trackOf = (book: Book, chapter: number): Track | undefined => tracks.get(book.id)?.get(chapter);
 export const loadedTrack = trackOf;
+const count = (n: number): string => (n === 1 ? 'next chapter' : `next ${n} chapters`);
 export const loadedTracks = (book: Book): Track[] => [...(tracks.get(book.id)?.values() ?? [])];
 /** Delete one chapter's audio. */
 export async function dropTrack(book: Book, chapter: number): Promise<void> {
@@ -72,11 +73,11 @@ export function chapterStatus(book: Book, chapter: number): string | null {
   if (preparer.has(book.id, chapter)) return 'Waiting its turn';
   const track = trackOf(book, chapter);
   if (track?.state === 'done' && !track.pieces) return 'Nothing to read';
-  if (track?.state === 'done') return `Ready · ${clock(track.seconds)} · ${megabytes(track.bytes)}`;
+  if (track?.state === 'done') return `Ready · ${clock(track.seconds)}`;
   return track ? `${Math.round((track.next / Math.max(1, track.units)) * 100)}% prepared` : null;
 }
 
-const KEEP_OPEN = 'Keep this app open while it works. The screen will stay on by itself. If you leave or lock the phone, it stops, and later carries on from where it was.';
+const KEEP_OPEN = 'Keep the app open and the phone unlocked.';
 
 /** The status of the work going on now, which updates in place. */
 function progressView(): { node: HTMLElement; update: () => void } {
@@ -87,7 +88,7 @@ function progressView(): { node: HTMLElement; update: () => void } {
   return {
     node,
     update: () => {
-      const { work, queue } = preparer;
+      const { work } = preparer;
       node.hidden = !work;
       if (!work) return;
       title.textContent = work.book.chapters[work.chapter].title;
@@ -95,10 +96,8 @@ function progressView(): { node: HTMLElement; update: () => void } {
       const facts = [work.stage];
       if (work.stage === 'Reading aloud') {
         facts[0] = `${Math.round(work.fraction * 100)}%`;
-        if (work.speed) facts.push(`${work.speed.toFixed(1)}× real time`);
         if (work.left !== null) facts.push(`about ${clock(Math.max(1, work.left))} left`);
       }
-      if (queue.length) facts.push(`${queue.length} more waiting`);
       detail.textContent = facts.join(' · ');
     },
   };
@@ -111,7 +110,7 @@ function voiceChoice(role: 'narrator' | 'dialogue', changed: () => void): HTMLEl
     storeLibrary(select.value ? { ...now, [role]: select.value } : { ...now, dialogue: null });
     changed();
   } },
-    role === 'dialogue' && h('option', { value: '' }, 'Same as the narrator'),
+    role === 'dialogue' && h('option', { value: '' }, 'Same as narrator'),
     ...library.voices.map((v) => h('option', { value: v.id }, v.name)));
   select.value = library[role] ?? '';
   return h('label', { className: 'choice' }, h('span', {}, role === 'narrator' ? 'Narrator' : 'Dialogue'), select);
@@ -125,7 +124,6 @@ export function bookAudio(book: Book, letGo: (chapter: number) => void): { node:
   const main = h('button', { onclick: () => preparer.add(book, nextChapters(book, done)) });
   const more = h('button', { onclick: () => preparer.add(book, nextChapters(book, done, true)) }, 'Prepare more');
   const stop = h('button', { onclick: () => void preparer.stop() }, 'Stop');
-  const hint = h('p', { className: 'quiet' });
   const oldText = h('p', {});
   const old = h('div', { className: 'aside' }, oldText, h('button', { onclick: async () => {
     const chapters = outdated(book);
@@ -140,7 +138,7 @@ export function bookAudio(book: Book, letGo: (chapter: number) => void): { node:
       problem.textContent = reason(error);
       problem.hidden = false;
     }
-  } }, 'Make again with the new voices'));
+  } }, 'Make again'));
   const update = () => {
     progress.update();
     problem.textContent = preparer.problem ?? '';
@@ -151,36 +149,29 @@ export function bookAudio(book: Book, letGo: (chapter: number) => void): { node:
     stop.hidden = !busy;
     more.hidden = !busy || !next.length;
     const begun = next.some((i) => trackOf(book, i));
-    const usual = nextChapters(book, () => false);
-    main.textContent = begun ? 'Continue preparing' : usual.includes(next[0]) ? `Prepare ${next.length === 1 ? 'the next chapter' : 'the first chapters'}` : 'Prepare more chapters';
-    if (!begun && book.place && usual.includes(next[0])) main.textContent = 'Prepare this chapter and the next';
-    hint.textContent = busy ? '' : next.length ? `Next: ${next.map((i) => book.chapters[i].title).join(', ')}.` : 'Every chapter is ready.';
-    hint.hidden = busy;
+    main.textContent = begun ? 'Continue preparing' : `Prepare ${count(next.length)}`;
     const stale = outdated(book).length;
     old.hidden = !stale;
     oldText.textContent = stale === 1
-      ? 'One prepared chapter uses other voices. It stays as it is unless you make it again.'
-      : `${stale} prepared chapters use other voices. They stay as they are unless you make them again.`;
+      ? '1 chapter uses other voices.'
+      : `${stale} chapters use other voices.`;
   };
   update();
   return {
     update,
-    node: card('Audio', progress.node, problem, hint, main, h('div', { className: 'pair' }, more, stop),
-      voiceChoice('narrator', () => update()), voiceChoice('dialogue', () => update()), old,
-      h('p', { className: 'quiet' }, 'Voices apply to chapters you prepare from now on.'),
-      h('div', { className: 'menu' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'))),
+    node: card('Audio', progress.node, problem, main, h('div', { className: 'pair' }, more, stop),
+      voiceChoice('narrator', () => update()), voiceChoice('dialogue', () => update()), old),
   };
 }
 
 function facts(track: Track): string {
-  if (!track.pieces) return 'There is nothing in this chapter to read, so it is passed over.';
+  if (!track.pieces) return 'Nothing to read.';
   const { narrator, dialogue } = track.voices;
   return [
-    `Read by ${describeVoice(narrator)}${dialogue ? `, with dialogue by ${describeVoice(dialogue)}` : ''}.`,
-    `${clock(track.seconds)}, ${megabytes(track.bytes)} (${Math.round((track.bytes * 8) / track.seconds / 1000)} kbps ${track.codec === 'aac' ? 'AAC' : 'Opus'}).`,
-    `Made in ${clock(track.spent / 1000)}, ${(track.seconds / (track.spent / 1000)).toFixed(1)}× real time. First piece saved after ${(track.firstSound / 1000).toFixed(1)} s.`,
-    track.doubts ? `${track.doubts} ${track.doubts === 1 ? 'sentence' : 'sentences'} may have words missing.` : '',
-  ].filter(Boolean).join(' ');
+    describeVoice(narrator), dialogue && `Dialogue ${describeVoice(dialogue)}`,
+    clock(track.seconds), megabytes(track.bytes),
+    track.doubts ? `${track.doubts} ${track.doubts === 1 ? 'sentence' : 'sentences'} may have words missing` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** The audio card on a chapter's page. */
@@ -208,7 +199,7 @@ export function chapterAudio(book: Book, chapter: number, play: () => void, eras
     if (state === shown) return;
     shown = state;
     problem.textContent = preparer.problem ?? '';
-    const listen = h('button', { className: 'primary', onclick: play }, 'Play this chapter');
+    const listen = h('button', { className: 'primary', onclick: play }, 'Play');
     const prepare = (label: string) => h('button', { onclick: () => preparer.add(book, [chapter]) }, label);
     const rest: Child[] = [h('h2', {}, 'Audio')];
     if (working) rest.push(listen, progress.node, h('button', { onclick: () => void preparer.stop() }, 'Stop'));
@@ -224,7 +215,7 @@ export function chapterAudio(book: Book, chapter: number, play: () => void, eras
         } }, 'Delete audio')));
     } else if (track) {
       rest.push(listen, h('p', {}, `${chapterStatus(book, chapter)}.`), prepare('Continue preparing'));
-    } else rest.push(listen, prepare('Prepare it for later'));
+    } else rest.push(listen, prepare('Prepare'));
     node.replaceChildren(...rest.filter((c): c is Node => !!c), problem);
   };
   update();
@@ -265,7 +256,7 @@ export function wordsScreen(): Child[] {
     }
   };
   const draw = () => list.replaceChildren(...loadWords().map((w) => h('li', {},
-    h('span', {}, h('strong', {}, w.word), ` is said “${w.say}”`),
+    h('span', {}, h('strong', {}, w.word), ` → ${w.say}`),
     h('button', { 'aria-label': `Hear ${w.word}`, onclick: () => void hear(w.say) }, 'Hear it'),
     h('button', { className: 'danger', 'aria-label': `Remove ${w.word}`, onclick: () => {
       storeWords(loadWords().filter((x) => x.word !== w.word));
@@ -273,9 +264,9 @@ export function wordsScreen(): Child[] {
     } }, 'Remove'))));
   draw();
   return [
-    h('header', {}, h('h1', { tabIndex: -1 }, 'Pronunciations'), h('p', {}, 'If the voice says a name wrongly, write it here the way it sounds.')),
-    card('Add a word',
-      h('label', { className: 'field' }, 'As written in the book', word), h('label', { className: 'field' }, 'As it sounds', say),
+    h('header', {}, h('h1', { tabIndex: -1 }, 'Pronunciations')),
+    h('section', { 'aria-label': 'Add a word' },
+      h('label', { className: 'field' }, 'Written', word), h('label', { className: 'field' }, 'Sounds like', say),
       h('div', { className: 'pair' },
         h('button', { onclick: () => void hear(say.value || word.value) }, 'Hear it'),
         h('button', { className: 'primary', onclick: () => {
@@ -287,6 +278,6 @@ export function wordsScreen(): Child[] {
         } }, 'Save')),
       status),
     list,
-    h('p', { className: 'quiet' }, 'The list is used for every book, in chapters prepared from now on. A half-prepared chapter that contains a changed word starts again.'),
+    h('p', { className: 'quiet' }, 'Used in chapters prepared from now on.'),
   ];
 }

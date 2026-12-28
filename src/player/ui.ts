@@ -105,7 +105,6 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   const seek = h('input', { type: 'range', min: 0, step: 1, 'aria-label': 'Place in the chapter' });
   const now = h('span', {});
   const left = h('span', {});
-  const ready = h('p', { className: 'quiet center' });
   const play = playButton('play');
   let dragging = false;
   seek.addEventListener('input', () => {
@@ -140,14 +139,14 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   const deck = h('section', { className: 'deck' },
     h('div', { className: 'art' }, cover),
     h('div', { className: 'titles' }, title, h('p', { className: 'quiet' }, book.title)),
-    h('div', {}, seek, h('div', { className: 'times' }, now, left), ready),
+    h('div', {}, seek, h('div', { className: 'times' }, now, left)),
     h('div', { className: 'controls' },
       h('button', { className: 'jump', 'aria-label': `Back ${BACK} seconds`, onclick: () => player.skip(-BACK) }, skipIcon(BACK, false)),
       play.node,
       h('button', { className: 'jump', 'aria-label': `Forward ${FORWARD} seconds`, onclick: () => player.skip(FORWARD) }, skipIcon(FORWARD, true))),
     status,
     h('div', { className: 'pair pills' },
-      h('label', {}, 'Speed', speed), h('label', {}, 'Sleep timer', sleep)),
+      h('label', {}, 'Speed', speed), h('label', {}, 'Sleep', sleep)),
     sleepLeft);
 
   const update = () => {
@@ -165,10 +164,9 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
       now.textContent = time(seconds);
     }
     seek.style.setProperty('--done', `${(seek.valueAsNumber / Number(seek.max)) * 100}%`);
-    left.textContent = `${track?.state === 'done' ? '' : 'about '}−${time(length - seconds)}`;
+    left.textContent = `−${time(length - seconds)}`;
     seek.setAttribute('aria-valuetext', `${clock(seconds)} of ${clock(length)}`);
-    ready.textContent = track?.state === 'done' ? '' : track ? `The first ${clock(track.seconds)} can be played so far.` : '';
-    ready.hidden = !ready.textContent;
+    seek.style.setProperty('--ready', `${track?.state === 'done' ? 100 : ((track?.seconds ?? 0) / Math.max(1, length)) * 100}%`);
     speed.value = String(player.rate);
     if (!player.sleep) sleep.value = '';
     sleepLeft.textContent = player.sleep && player.sleep !== 'chapter' ? `Stops in ${clock(Math.max(60, (player.sleep.until - Date.now()) / 1000))}.` : '';

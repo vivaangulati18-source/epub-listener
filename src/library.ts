@@ -1,11 +1,10 @@
 import './style.css';
 import {
-  audioBytes, bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, megabytes, preparer, reason, setLive, wordsScreen,
+  bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, preparer, reason, setLive, wordsScreen,
 } from './audio-ui';
 import {
-  type Book, bytesUsed, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
+  type Book, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
-import { isHomeScreen } from './device';
 import { forgetPlace, latest, placedBooks } from './player/places';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen } from './player/ui';
 import { setShelf, storageScreen, tidyFinished } from './storage-ui';
@@ -21,8 +20,6 @@ let busy: { name: string; count: string; stage: string; fraction: number } | nul
 let notices: { title: string; text: string; bad: boolean }[] = [];
 const covers = new Map<string, string>();
 
-/** Everything a book takes up: its file, its cover and its audio. */
-const sizeOf = (book: Book): string => megabytes(bytesUsed(book) + audioBytes(book));
 function duration(minutes: number): string {
   if (minutes < 1) return 'under a minute';
   const total = Math.round(minutes);
@@ -66,11 +63,7 @@ async function add(files: File[]): Promise<void> {
       books = [book, ...books.filter((b) => b.id !== book.id)];
       await loadTracks(book);
       await loadCover(book);
-      const skipped = book.chapters.filter((c) => !c.include).length;
-      notices.push({
-        bad: false, title: `Added “${book.title}”`,
-        text: `${count(book.chapters.length - skipped, 'chapter')}, ${listening(wordsIn(book))} of listening.${skipped ? ` ${count(skipped, 'page')} will be skipped, such as the cover or copyright page.` : ''}`,
-      });
+      notices.push({ bad: false, title: `Added “${book.title}”`, text: '' });
     } catch (error) {
       notices.push({ bad: true, title: `Could not add “${file.name}”`, text: reason(error) });
     }
@@ -90,7 +83,7 @@ function cover(book: Book): HTMLElement {
   if (url) return h('img', { className: 'cover', src: url, alt: '' });
   const blank = h('div', { className: 'cover blank', 'aria-hidden': 'true' }, h('span', {}, book.title.slice(0, 40)));
   // Its own colour, always the same for the same title.
-  const hues = [162, 192, 214, 238, 268, 322, 350, 16];
+  const hues = [4, 12, 20, 28, 36, 330, 344, 356];
   blank.style.setProperty('--hue', String(hues[[...book.title].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7) % hues.length]));
   return blank;
 }
@@ -100,44 +93,34 @@ function cover(book: Book): HTMLElement {
 const header = (title: string, ...rest: Child[]) => h('header', {}, h('h1', { tabIndex: -1 }, title), ...rest);
 
 function shelfScreen(): Child[] {
-  const total = books.reduce((sum, b) => sum + bytesUsed(b) + audioBytes(b), 0);
+  const fine = notices.filter((n) => !n.bad);
   return [
     h('header', { className: 'top' }, h('h1', { tabIndex: -1 }, 'Library'),
       ready && !busy && books.length > 0 && h('button', { className: 'round', 'aria-label': 'Add a book', onclick: () => picker.click() }, plusIcon())),
-    ...notices.map((n) => h('section', { className: n.bad ? 'notice' : 'notice fine', role: 'status' }, h('h2', {}, n.title), h('p', {}, n.text))),
+    ...notices.filter((n) => n.bad).map((n) => h('section', { className: 'notice', role: 'status' }, h('h2', {}, n.title), h('p', {}, n.text))),
+    fine.length > 0 && h('p', { className: 'quiet center', role: 'status' }, fine.length === 1 ? fine[0].title : `Added ${count(fine.length, 'book')}`),
     busy
       ? card(`Adding ${busy.name}`, stage, bar)
       : ready && !books.length && h('section', { className: 'welcome' },
-          h('img', { src: 'icon-192.png', alt: '' }), h('h2', {}, 'Listen to your books'),
-          h('p', { className: 'quiet' }, 'Choose an EPUB file from the Files app. It is copied into this app and never leaves your phone.'),
+          h('img', { src: 'icon-192.png', alt: '' }), h('h2', {}, 'Your books, read aloud'),
+          h('p', { className: 'quiet' }, 'They never leave your phone.'),
           h('button', { className: 'primary', onclick: () => picker.click() }, 'Add a book')),
     books.length > 0 && h('ul', { className: 'shelf' }, ...books.map((book) => h('li', {}, h('a', { className: 'book', href: `#book/${book.id}` },
       h('div', { className: 'stand' }, cover(book)),
       h('div', {},
         h('h2', {}, book.title),
         !!book.author && h('p', { className: 'quiet' }, book.author),
-        h('p', { className: 'quiet' }, progress(book) > 0 ? progressText(book) : listening(wordsIn(book)).replace(/^a/, 'A').replace(/^u/, 'U')),
+        h('span', { className: 'unseen' }, progressText(book)),
         progress(book) > 0 && h('progress', { max: 1, value: progress(book), 'aria-hidden': 'true' })))))),
-    h('nav', { className: 'menu', 'aria-label': 'More' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
+    h('nav', { className: 'menu', 'aria-label': 'More' }, h('a', { href: 'studio.html' }, 'Voices'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
     h('footer', {},
-      books.length > 0 && h('p', { className: 'quiet' }, `${count(books.length, 'book')}, ${megabytes(total)} in all`),
-      h('p', { className: 'quiet' }, isHomeScreen()
-        ? 'Books here are separate from any you added in Safari.'
-        : 'Books added in Safari stay in Safari. If you open the app from your Home Screen, add them again there.'),
-      h('p', { className: 'quiet' }, `Version ${__BUILD__}`)),
+      h('p', { className: 'version' }, __BUILD__)),
   ];
 }
 
 function bookScreen(book: Book): Child[] {
-  const summary = h('p', {});
-  const update = () => {
-    const included = book.chapters.filter((c) => c.include).length;
-    summary.textContent = `${included} of ${count(book.chapters.length, 'part')} will be read, ${listening(wordsIn(book))}.`;
-  };
-  update();
   const problem = h('p', { className: 'bad', role: 'alert' });
   const audio = bookAudio(book, (chapter) => player.forget(book, chapter));
-  const size = h('p', { className: 'quiet' });
   const play = h('button', { className: 'primary', onclick: () => listen(book) });
   const where = h('p', { className: 'quiet' });
   const heard = h('p', { className: 'quiet' });
@@ -147,8 +130,7 @@ function bookScreen(book: Book): Child[] {
     play.textContent = playLabel(book);
     where.textContent = placeText(book);
     where.hidden = !where.textContent;
-    heard.textContent = progressText(book);
-    size.textContent = `${sizeOf(book)} on this phone`;
+    heard.textContent = progress(book) > 0 ? progressText(book) : listening(wordsIn(book));
     statuses.forEach((el, i) => {
       const status = chapterStatus(book, i) ?? '';
       if (el.textContent !== status) el.textContent = status;
@@ -163,16 +145,14 @@ function bookScreen(book: Book): Child[] {
     h('div', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author),
-        h('div', { className: 'facts' }, heard, size)), play, where),
-    foreign && h('section', { className: 'notice' }, h('h2', {}, 'This book may not be in English'),
-      h('p', {}, `It says its language is ${languageName(book.language)}. The voice only speaks English, so it will not sound right.`)),
+        heard), play, where),
+    foreign && h('section', { className: 'notice' }, h('h2', {}, `This book may be in ${languageName(book.language)}`),
+      h('p', {}, 'The voice only speaks English.')),
     audio.node,
-    card('Chapters', summary,
-      h('p', { className: 'quiet' }, 'Tick what you want read. Tap a title to see exactly what the voice will say.'), problem,
+    card('Chapters', problem,
       h('ul', { className: 'chapters' }, ...book.chapters.map((c, i) => {
         const tick = h('input', { type: 'checkbox', checked: c.include, 'aria-label': `Read ${c.title}`, onchange: async () => {
           c.include = tick.checked;
-          update();
           refresh();
           try {
             await saveBook(book);
@@ -184,7 +164,7 @@ function bookScreen(book: Book): Child[] {
         return h('li', {}, h('label', { className: 'tick' }, tick), h('a', { href: `#book/${book.id}/${i}` },
           h('span', {}, c.title), h('small', {}, c.skip ? `${c.skip} · ${listening(c.words)}` : listening(c.words)), statuses[i]));
       }))),
-    h('button', { className: 'danger', onclick: () => void remove(book) }, 'Delete this book'),
+    h('button', { className: 'danger', onclick: () => void remove(book) }, 'Delete book'),
   ];
 }
 
@@ -197,18 +177,17 @@ function languageName(code: string): string {
 }
 
 async function remove(book: Book): Promise<void> {
-  if (!confirm(`Delete “${book.title}” from this app? Your original file is not touched.`)) return;
+  if (!confirm(`Delete “${book.title}” from this app? Your original file stays.`)) return;
   try {
     player.forget(book);
     if (preparer.work?.book.id === book.id) await preparer.stop();
-    const freed = sizeOf(book);
     await removeBook(book.id);
     forgetTracks(book);
     books = books.filter((b) => b !== book);
     const url = covers.get(book.id);
     if (url) URL.revokeObjectURL(url);
     covers.delete(book.id);
-    notices = [{ bad: false, title: `Deleted “${book.title}”`, text: `${freed} freed.` }];
+    notices = [{ bad: false, title: `Deleted “${book.title}”`, text: '' }];
   } catch (error) {
     notices = [{ bad: true, title: `Could not delete “${book.title}”`, text: reason(error) }];
   }
@@ -228,9 +207,9 @@ function chapterScreen(book: Book, index: number): Child[] {
   const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button' }, label);
   return [
     backLink(book.title, `#book/${book.id}`),
-    header(chapter.title, h('p', {}, `${chapter.words.toLocaleString('en')} words, ${listening(chapter.words)}`)),
+    header(chapter.title, h('p', {}, listening(chapter.words))),
     audio.node,
-    card('What the voice will read', text),
+    h('section', {}, text),
     h('div', { className: 'pair' }, step(index - 1, 'Previous') || h('span'), step(index + 1, 'Next')),
   ];
 }

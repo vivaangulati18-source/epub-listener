@@ -81,29 +81,29 @@ export function storageScreen(redraw: () => void): Child[] {
   void testLeftovers().then(({ bytes }) => {
     if (!bytes) return;
     old.hidden = false;
-    old.append(h('h2', {}, 'Left over from the voice test'),
-      h('p', {}, `Other voices and test recordings take up ${megabytes(bytes)}. You no longer need them.`),
+    old.append(h('h2', {}, 'Voice test'),
+      h('p', {}, `${megabytes(bytes)} no longer needed.`),
       h('button', { className: 'danger', onclick: () => void attempt(async () => {
         await deleteModelsExcept(MODEL_ID);
         await store.clear('audio');
         await store.delete('state', 'session');
-      }) }, 'Delete them'));
+      }) }, 'Delete'));
   }, () => {});
 
   const limit = h('select', { onchange: () => void attempt(async () => {
     storeSettings({ ...loadSettings(), limit: Number(limit.value) });
     await clear(makeRoom(held(), loadSettings(), 0, (x) => inUse(x.book, x.track.chapter)));
-  }) }, ...LIMITS.map((mb) => h('option', { value: mb }, `${limitText(mb)}, about ${Math.round(mb / 22)} hours`)));
+  }) }, ...LIMITS.map((mb) => h('option', { value: mb }, `${limitText(mb)} · ${Math.round(mb / 22)} hours`)));
   limit.value = String(settings.limit);
   const tidy = h('input', { type: 'checkbox', role: 'switch', checked: settings.tidy, onchange: () => void storeSettings({ ...loadSettings(), tidy: tidy.checked }) });
 
   const kept = h('p', { className: 'quiet' });
-  const ask = h('button', { hidden: true, onclick: () => void navigator.storage.persist().catch(() => false).then(showKept) }, 'Ask iOS to keep it');
+  const ask = h('button', { hidden: true, onclick: () => void navigator.storage.persist().catch(() => false).then(showKept) }, 'Protect my books');
   const showKept = async () => {
     const yes = await navigator.storage?.persisted?.().catch(() => false);
     kept.textContent = yes
-      ? 'iOS has agreed not to clear this by itself.'
-      : 'iOS may clear this if the phone runs short of space or the app is not opened for some weeks. Keep your original EPUB files.';
+      ? 'Protected from automatic clearing. Safari and the Home Screen app don’t share books.'
+      : 'iOS may clear this app’s data, so keep your EPUB files. Safari and the Home Screen app don’t share books.';
     ask.hidden = !!yes || !navigator.storage?.persist;
   };
   void showKept();
@@ -112,23 +112,19 @@ export function storageScreen(redraw: () => void): Child[] {
   const withAudio = books.filter((b) => audioBytes(b) > 0);
   return [
     h('header', {}, h('h1', { tabIndex: -1 }, 'Storage')),
-    card('In use',
+    h('section', { 'aria-label': 'In use' },
       h('dl', { className: 'sizes' }, h('dt', {}, 'Audio'), h('dd', {}, audio ? megabytes(audio) : 'None'), h('dt', {}, 'Books'), h('dd', {}, files ? megabytes(files) : 'None'), h('dt', {}, 'Voice'), voice),
       h('progress', { max: settings.limit * 1e6, value: Math.min(audio, settings.limit * 1e6), 'aria-label': 'Audio compared with the limit' }),
-      h('p', { className: over > 0 ? 'bad' : 'quiet' }, over > 0
-        ? `Audio is ${megabytes(over)} over the limit. Chapters still ahead of you are never deleted without asking, so choose below.`
-        : audio ? `${megabytes(audio)} of ${limitText(settings.limit)} for audio.` : `Up to ${limitText(settings.limit)} can be used for audio.`),
+      over > 0 && h('p', { className: 'bad' }, `Audio is ${megabytes(over)} over the limit. Delete some below.`),
       problem),
-    card('Audio settings',
-      h('label', { className: 'switch' }, h('span', {}, 'Delete a chapter’s audio once you have finished it'), tidy),
-      h('p', { className: 'quiet' }, 'The chapter you are in and the next one are always kept.'),
-      h('label', { className: 'field' }, 'Most audio to keep', limit),
-      h('p', { className: 'quiet' }, 'When the limit is reached, chapters you are past make room first, if the setting above is on.')),
-    withAudio.length > 0 && card('Audio by book', h('ul', { className: 'plain' }, ...withAudio.map((book) => {
+    h('section', { 'aria-label': 'Audio settings' },
+      h('label', { className: 'switch' }, h('span', {}, 'Delete after listening'), tidy),
+      h('label', { className: 'choice' }, h('span', {}, 'Audio limit'), limit)),
+    withAudio.length > 0 && card('Audio', h('ul', { className: 'plain' }, ...withAudio.map((book) => {
       const made = loadedTracks(book);
       return h('li', {}, h('div', {}, h('strong', {}, book.title), h('p', { className: 'quiet' },
         `${megabytes(audioBytes(book))} · ${made.length} ${made.length === 1 ? 'chapter' : 'chapters'} · ${clock(made.reduce((sum, t) => sum + t.seconds, 0))}`)),
-      h('button', { className: 'danger', 'aria-label': `Delete audio of ${book.title}`, onclick: () => {
+      h('button', { className: 'danger', 'aria-label': `Delete the audio of ${book.title}`, onclick: () => {
         if (!confirm(`Delete all the audio of “${book.title}”? The book and your place stay, and you can make the audio again.`)) return;
         void attempt(async () => {
           if (player.book === book) player.forget(book, player.chapter);
@@ -136,9 +132,9 @@ export function storageScreen(redraw: () => void): Child[] {
           await removeTracks(book.id);
           await loadTracks(book);
         });
-      } }, 'Delete audio'));
+      } }, 'Delete'));
     }))),
     old,
-    card('Keeping it safe', kept, ask),
+    h('section', { 'aria-label': 'Protection' }, kept, ask),
   ];
 }
