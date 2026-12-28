@@ -4,6 +4,7 @@ import { silentWav } from './lib/audio';
 import { deleteModelsExcept, leftoverModels } from './engine/download';
 import { store } from './lib/store';
 import { SHORT_PASSAGE } from './passages';
+import { backLink } from './ui/icons';
 import { setUpServiceWorker } from './ui/service-worker';
 import { card, h } from './ui/dom';
 import {
@@ -373,7 +374,7 @@ function changed(whole = false): void {
 function render(): void {
   const focus = document.activeElement?.id;
   app.replaceChildren(...[
-    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Voice studio'), h('a', { href: './' }, 'Back to your books')),
+    backLink('your books', './'), h('header', {}, h('h1', {}, 'Voice studio')),
     compareCard(), adjustCard(), passageCard(), savedCard(), spaceCard(),
     h('footer', {}, h('a', { href: 'test.html' }, 'Voice test and lock screen test'), h('p', { className: 'quiet' }, `Version ${__BUILD__}`)),
   ].filter((x): x is HTMLElement => !!x));

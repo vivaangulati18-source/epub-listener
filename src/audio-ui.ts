@@ -123,7 +123,7 @@ export function bookAudio(book: Book, letGo: (chapter: number) => void): { node:
   const problem = h('p', { className: 'bad', role: 'alert' });
   const done = (i: number) => trackOf(book, i)?.state === 'done' || preparer.has(book.id, i);
   const main = h('button', { onclick: () => preparer.add(book, nextChapters(book, done)) });
-  const more = h('button', { onclick: () => preparer.add(book, nextChapters(book, done, true)) }, 'Prepare more chapters');
+  const more = h('button', { onclick: () => preparer.add(book, nextChapters(book, done, true)) }, 'Prepare more');
   const stop = h('button', { onclick: () => void preparer.stop() }, 'Stop');
   const hint = h('p', { className: 'quiet' });
   const oldText = h('p', {});
@@ -168,7 +168,7 @@ export function bookAudio(book: Book, letGo: (chapter: number) => void): { node:
     node: card('Audio', progress.node, problem, hint, main, h('div', { className: 'pair' }, more, stop),
       voiceChoice('narrator', () => update()), voiceChoice('dialogue', () => update()), old,
       h('p', { className: 'quiet' }, 'Voices apply to chapters you prepare from now on.'),
-      h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'))),
+      h('div', { className: 'menu' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'))),
   };
 }
 

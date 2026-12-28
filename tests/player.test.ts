@@ -335,6 +335,20 @@ describe('playing a chapter while it is being made', () => {
     expect([p.audio.src, p.audio.currentTime]).toEqual(['c0-done#90', at]);
   });
 
+  it('skips into the finished file when the part being played is too short', async () => {
+    const p = phone();
+    await p.update(track(0, 22, 'part'));
+    p.player.open(p.book, 0);
+    await p.run(3);
+    await p.update(track(0, 90, 'done'));
+    await p.run(1);
+    expect(p.audio.src).toBe('c0-part#22');
+    p.player.skip(30);
+    await p.run(1);
+    expect([p.audio.src, p.player.playing]).toEqual(['c0-done#90', true]);
+    expect(p.audio.currentTime).toBeGreaterThan(33);
+  });
+
   it('copes when the pieces are tidied away just as it opens them', async () => {
     const p = phone();
     p.tracks.set(0, track(0, 30, 'part'));

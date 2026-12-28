@@ -169,9 +169,12 @@ export class Player {
   }
 
   seek(seconds: number): void {
-    const available = this.#source?.seconds ?? this.track?.seconds ?? 0;
+    // A longer version may be waiting for a pause to take over. If the jump needs it, use it now.
+    const longer = this.#source && this.#spare?.chapter === this.chapter && seconds > this.#source.seconds - 0.3 ? this.#spare : null;
+    const available = longer?.seconds ?? this.#source?.seconds ?? this.track?.seconds ?? 0;
     this.#at = Math.max(0, Math.min(seconds, Math.max(0, available - 0.3)));
-    if (this.#source && !this.#settling) this.setup.audio.currentTime = this.#at;
+    if (longer) this.#attach(longer, this.#at);
+    else if (this.#source && !this.#settling) this.setup.audio.currentTime = this.#at;
     this.#save();
     this.onchange();
   }

@@ -4,6 +4,7 @@ import { chapterStatus, clock, dropTrack, loadedTrack, nextChapters, preparer } 
 import type { Book } from '../books/shelf';
 import { LostAudio, audioOf } from '../books/tracks';
 import { type Child, card, h } from '../ui/dom';
+import { backLink, pauseIcon, playIcon, skipIcon } from '../ui/icons';
 import { savePlace } from './places';
 import { Player, fullLength } from './player';
 
@@ -58,25 +59,13 @@ function time(seconds: number): string {
   return hours ? `${hours}:${pad(minutes)}:${pad(s % 60)}` : `${minutes}:${pad(s % 60)}`;
 }
 
-function icon(path: string): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  shape.setAttribute('d', path);
-  svg.append(shape);
-  return svg;
-}
-const PLAY = 'M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z';
-const PAUSE = 'M6 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm8 0h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z';
-
 function playButton(className: string): { node: HTMLButtonElement; update: () => void } {
   const node = h('button', { className, onclick: () => player.toggle() });
   let shown: boolean | null = null;
   return { node, update: () => {
     if (shown === player.playing) return;
     shown = player.playing;
-    node.replaceChildren(icon(shown ? PAUSE : PLAY));
+    node.replaceChildren(shown ? pauseIcon() : playIcon());
     node.setAttribute('aria-label', shown ? 'Pause' : 'Play');
   } };
 }
@@ -148,11 +137,25 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   });
   const list = card('Chapters', h('div', { className: 'rows' }, ...rows.map((r) => r.button)));
 
+  const deck = h('section', { className: 'deck' },
+    h('div', { className: 'art' }, cover),
+    h('div', { className: 'titles' }, title, h('p', { className: 'quiet' }, book.title)),
+    h('div', {}, seek, h('div', { className: 'times' }, now, left), ready),
+    h('div', { className: 'controls' },
+      h('button', { className: 'jump', 'aria-label': `Back ${BACK} seconds`, onclick: () => player.skip(-BACK) }, skipIcon(BACK, false)),
+      play.node,
+      h('button', { className: 'jump', 'aria-label': `Forward ${FORWARD} seconds`, onclick: () => player.skip(FORWARD) }, skipIcon(FORWARD, true))),
+    status,
+    h('div', { className: 'pair pills' },
+      h('label', {}, 'Speed', speed), h('label', {}, 'Sleep timer', sleep)),
+    sleepLeft);
+
   const update = () => {
     const { chapter, track } = player;
     const name = book.chapters[chapter]?.title ?? '';
     if (title.textContent !== name) title.textContent = name;
     play.update();
+    deck.classList.toggle('paused', !player.playing);
     const said = situation();
     if (status.textContent !== said) status.textContent = said;
     const { seconds, length } = player;
@@ -161,6 +164,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
       seek.value = String(Math.round(seconds));
       now.textContent = time(seconds);
     }
+    seek.style.setProperty('--done', `${(seek.valueAsNumber / Number(seek.max)) * 100}%`);
     left.textContent = `${track?.state === 'done' ? '' : 'about '}−${time(length - seconds)}`;
     seek.setAttribute('aria-valuetext', `${clock(seconds)} of ${clock(length)}`);
     ready.textContent = track?.state === 'done' ? '' : track ? `The first ${clock(track.seconds)} can be played so far.` : '';
@@ -180,36 +184,31 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   return {
     update,
     nodes: [
-      h('a', { className: 'back', href: `#book/${book.id}` }, `‹ ${book.title}`),
-      h('section', { className: 'deck' },
-        cover,
-        h('div', { className: 'center' }, title, h('p', { className: 'quiet' }, book.title)),
-        h('div', {}, seek, h('div', { className: 'times' }, now, left), ready),
-        h('div', { className: 'controls' },
-          h('button', { className: 'jump', 'aria-label': `Back ${BACK} seconds`, onclick: () => player.skip(-BACK) }, `−${BACK}`),
-          play.node,
-          h('button', { className: 'jump', 'aria-label': `Forward ${FORWARD} seconds`, onclick: () => player.skip(FORWARD) }, `+${FORWARD}`)),
-        status,
-        h('div', { className: 'pair' },
-          h('label', { className: 'field' }, 'Speed', speed), h('label', { className: 'field' }, 'Sleep timer', sleep)),
-        sleepLeft),
+      backLink(book.title, `#book/${book.id}`),
+      deck,
       list,
     ],
   };
 }
 
 /** The bar shown on the other screens while a book is open. */
-export function miniPlayer(): { node: HTMLElement; update: (hidden: boolean) => void } {
+export function miniPlayer(): { node: HTMLElement; update: (hidden: boolean, cover?: () => HTMLElement) => void } {
   const play = playButton('small-play');
   const title = h('strong', {});
   const detail = h('small', {});
+  const art = h('span', { className: 'thumb' });
+  let shown = '';
   const node = h('aside', { className: 'mini', 'aria-label': 'Player', hidden: true },
-    h('a', { href: '#play', 'aria-label': 'Open the player' }, title, detail), play.node);
-  return { node, update: (hidden) => {
+    h('a', { href: '#play' }, h('span', { className: 'unseen' }, 'Open the player: '), art, h('span', {}, title, detail)), play.node);
+  return { node, update: (hidden, cover) => {
     const { book } = player;
     node.hidden = hidden || !book;
     if (!book || node.hidden) return;
     play.update();
+    if (cover && shown !== book.id) {
+      shown = book.id;
+      art.replaceChildren(cover());
+    }
     const said = situation();
     title.textContent = book.chapters[player.chapter]?.title ?? '';
     detail.textContent = said || `${book.title} · ${time(player.seconds)}`;

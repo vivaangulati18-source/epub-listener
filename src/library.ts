@@ -11,6 +11,7 @@ import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player,
 import { setShelf, storageScreen, tidyFinished } from './storage-ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
+import { backLink, plusIcon } from './ui/icons';
 import { loadLibrary } from './voice/library';
 
 const app = document.querySelector<HTMLElement>('#app')!;
@@ -86,7 +87,12 @@ async function loadCover(book: Book): Promise<void> {
 
 function cover(book: Book): HTMLElement {
   const url = covers.get(book.id);
-  return url ? h('img', { className: 'cover', src: url, alt: '' }) : h('div', { className: 'cover blank', 'aria-hidden': 'true' }, book.title.slice(0, 40));
+  if (url) return h('img', { className: 'cover', src: url, alt: '' });
+  const blank = h('div', { className: 'cover blank', 'aria-hidden': 'true' }, h('span', {}, book.title.slice(0, 40)));
+  // Its own colour, always the same for the same title.
+  const hues = [162, 192, 214, 238, 268, 322, 350, 16];
+  blank.style.setProperty('--hue', String(hues[[...book.title].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7) % hues.length]));
+  return blank;
 }
 
 // ---------------------------------------------------------------- screens
@@ -96,24 +102,25 @@ const header = (title: string, ...rest: Child[]) => h('header', {}, h('h1', { ta
 function shelfScreen(): Child[] {
   const total = books.reduce((sum, b) => sum + bytesUsed(b) + audioBytes(b), 0);
   return [
-    header('Your books'),
+    h('header', { className: 'top' }, h('h1', { tabIndex: -1 }, 'Library'),
+      ready && !busy && books.length > 0 && h('button', { className: 'round', 'aria-label': 'Add a book', onclick: () => picker.click() }, plusIcon())),
     ...notices.map((n) => h('section', { className: n.bad ? 'notice' : 'notice fine', role: 'status' }, h('h2', {}, n.title), h('p', {}, n.text))),
     busy
       ? card(`Adding ${busy.name}`, stage, bar)
-      : ready && h('section', {},
-          h('button', { className: 'primary', onclick: () => picker.click() }, 'Add a book'),
-          !books.length && h('p', {}, 'Choose an EPUB file from the Files app. It is copied into this app and never leaves your phone.')),
+      : ready && !books.length && h('section', { className: 'welcome' },
+          h('img', { src: 'icon-192.png', alt: '' }), h('h2', {}, 'Listen to your books'),
+          h('p', { className: 'quiet' }, 'Choose an EPUB file from the Files app. It is copied into this app and never leaves your phone.'),
+          h('button', { className: 'primary', onclick: () => picker.click() }, 'Add a book')),
     books.length > 0 && h('ul', { className: 'shelf' }, ...books.map((book) => h('li', {}, h('a', { className: 'book', href: `#book/${book.id}` },
-      cover(book),
+      h('div', { className: 'stand' }, cover(book)),
       h('div', {},
         h('h2', {}, book.title),
-        !!book.author && h('p', {}, book.author),
-        h('p', { className: 'quiet' }, `${progressText(book)} · ${listening(wordsIn(book))}`),
-        h('p', { className: 'quiet' }, `${sizeOf(book)} on this phone`),
+        !!book.author && h('p', { className: 'quiet' }, book.author),
+        h('p', { className: 'quiet' }, progress(book) > 0 ? progressText(book) : listening(wordsIn(book)).replace(/^a/, 'A').replace(/^u/, 'U')),
         progress(book) > 0 && h('progress', { max: 1, value: progress(book), 'aria-hidden': 'true' })))))),
+    h('nav', { className: 'menu', 'aria-label': 'More' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
     h('footer', {},
       books.length > 0 && h('p', { className: 'quiet' }, `${count(books.length, 'book')}, ${megabytes(total)} in all`),
-      h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
       h('p', { className: 'quiet' }, isHomeScreen()
         ? 'Books here are separate from any you added in Safari.'
         : 'Books added in Safari stay in Safari. If you open the app from your Home Screen, add them again there.'),
@@ -152,14 +159,13 @@ function bookScreen(book: Book): Child[] {
   if (needsVoice(book)) void preparer.warm();
   const foreign = book.language && !['en', 'eng', 'und', 'mul'].includes(book.language);
   return [
-    h('a', { className: 'back', href: '#' }, '‹ Your books'),
-    h('section', { className: 'about' },
+    backLink('your library', '#'),
+    h('div', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author),
-        heard, size)),
+        h('div', { className: 'facts' }, heard, size)), play, where),
     foreign && h('section', { className: 'notice' }, h('h2', {}, 'This book may not be in English'),
       h('p', {}, `It says its language is ${languageName(book.language)}. The voice only speaks English, so it will not sound right.`)),
-    h('section', {}, play, where),
     audio.node,
     card('Chapters', summary,
       h('p', { className: 'quiet' }, 'Tick what you want read. Tap a title to see exactly what the voice will say.'), problem,
@@ -221,7 +227,7 @@ function chapterScreen(book: Book, index: number): Child[] {
   setLive(audio.update);
   const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button' }, label);
   return [
-    h('a', { className: 'back', href: `#book/${book.id}` }, `‹ ${book.title}`),
+    backLink(book.title, `#book/${book.id}`),
     header(chapter.title, h('p', {}, `${chapter.words.toLocaleString('en')} words, ${listening(chapter.words)}`)),
     audio.node,
     card('What the voice will read', text),
@@ -238,13 +244,13 @@ document.body.append(mini.node);
 let deck: () => void = () => {};
 const refreshPlayer = () => {
   deck();
-  mini.update(location.hash === '#play');
+  mini.update(location.hash === '#play', () => cover(player.book!));
   describe(player.book ? covers.get(player.book.id) : undefined);
 };
 player.onchange = refreshPlayer;
 preparer.onchange = ((before) => () => {
   before();
-  mini.update(location.hash === '#play');
+  mini.update(location.hash === '#play', () => cover(player.book!));
 })(preparer.onchange);
 preparer.ontrack = ((before) => (id, track) => {
   before(id, track);
@@ -256,10 +262,12 @@ function playScreen(book: Book): Child[] {
   const screen = playerScreen(book, cover(book));
   deck = screen.update;
   setLive(screen.update);
-  return screen.nodes;
+  const url = covers.get(book.id);
+  const backdrop = h('div', { className: 'backdrop', 'aria-hidden': 'true' }, !!url && h('img', { src: url, alt: '' }));
+  return [backdrop, ...screen.nodes];
 }
 
-const back = () => h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back');
+const back = () => backLink('the last screen', '#', goBack);
 
 function goBack(event: Event): void {
   if (shown === null || history.length < 2) return;
@@ -274,8 +282,10 @@ function render(): void {
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
   const book = books.find((b) => b.id === id);
   const screen = hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
+  document.documentElement.classList.toggle('now', hash === '#play' && !!player.book);
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
   refreshPlayer();
+  app.classList.toggle('enter', shown !== hash);
   if (shown === hash) return;
   // Tell VoiceOver about the new screen, and go back to where the last visit left off.
   if (shown !== null) app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });

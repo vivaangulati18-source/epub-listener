@@ -95,7 +95,7 @@ export function storageScreen(redraw: () => void): Child[] {
     await clear(makeRoom(held(), loadSettings(), 0, (x) => inUse(x.book, x.track.chapter)));
   }) }, ...LIMITS.map((mb) => h('option', { value: mb }, `${limitText(mb)}, about ${Math.round(mb / 22)} hours`)));
   limit.value = String(settings.limit);
-  const tidy = h('input', { type: 'checkbox', checked: settings.tidy, onchange: () => void storeSettings({ ...loadSettings(), tidy: tidy.checked }) });
+  const tidy = h('input', { type: 'checkbox', role: 'switch', checked: settings.tidy, onchange: () => void storeSettings({ ...loadSettings(), tidy: tidy.checked }) });
 
   const kept = h('p', { className: 'quiet' });
   const ask = h('button', { hidden: true, onclick: () => void navigator.storage.persist().catch(() => false).then(showKept) }, 'Ask iOS to keep it');
@@ -128,7 +128,7 @@ export function storageScreen(redraw: () => void): Child[] {
       const made = loadedTracks(book);
       return h('li', {}, h('div', {}, h('strong', {}, book.title), h('p', { className: 'quiet' },
         `${megabytes(audioBytes(book))} · ${made.length} ${made.length === 1 ? 'chapter' : 'chapters'} · ${clock(made.reduce((sum, t) => sum + t.seconds, 0))}`)),
-      h('button', { className: 'danger', 'aria-label': `Delete the audio of ${book.title}`, onclick: () => {
+      h('button', { className: 'danger', 'aria-label': `Delete audio of ${book.title}`, onclick: () => {
         if (!confirm(`Delete all the audio of “${book.title}”? The book and your place stay, and you can make the audio again.`)) return;
         void attempt(async () => {
           if (player.book === book) player.forget(book, player.chapter);
