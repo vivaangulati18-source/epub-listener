@@ -1,4 +1,5 @@
 /** The user's own list of how to say names and unusual words. It applies to every book. */
+import { keep } from '../lib/local';
 import type { Pronunciation } from './speakable';
 
 const KEY = 'epub-listener.words';
@@ -14,7 +15,7 @@ export function parseWords(json: string | null): Pronunciation[] {
   }
 }
 export const loadWords = (): Pronunciation[] => parseWords(localStorage.getItem(KEY));
-export const storeWords = (words: Pronunciation[]): void => localStorage.setItem(KEY, JSON.stringify(words));
+export const storeWords = (words: Pronunciation[]): boolean => keep(KEY, JSON.stringify(words));
 
 /** Add a word, or change how it is said. */
 export const setWord = (words: Pronunciation[], word: string, say: string): Pronunciation[] =>

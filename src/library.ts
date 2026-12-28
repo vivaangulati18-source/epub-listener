@@ -6,8 +6,9 @@ import {
   type Book, bytesUsed, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
 import { isHomeScreen } from './device';
-import { latest } from './player/places';
+import { forgetPlace, latest, placedBooks } from './player/places';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen } from './player/ui';
+import { setShelf, storageScreen, tidyFinished } from './storage-ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
 import { loadLibrary } from './voice/library';
@@ -27,6 +28,7 @@ function duration(minutes: number): string {
   if (total < 60) return `about ${total} min`;
   return total % 60 ? `about ${Math.floor(total / 60)} h ${total % 60} min` : `about ${total / 60} h`;
 }
+setShelf(() => books);
 const count = (n: number, thing: string): string => `${n} ${thing}${n === 1 ? '' : 's'}`;
 /** Listening time at the narrator's own pace. */
 const listening = (words: number): string => {
@@ -60,7 +62,7 @@ async function add(files: File[]): Promise<void> {
         stage.textContent = `${text}${busy?.count}…`;
         bar.value = fraction;
       });
-      books = [book, ...books];
+      books = [book, ...books.filter((b) => b.id !== book.id)];
       await loadTracks(book);
       await loadCover(book);
       const skipped = book.chapters.filter((c) => !c.include).length;
@@ -111,11 +113,11 @@ function shelfScreen(): Child[] {
         progress(book) > 0 && h('progress', { max: 1, value: progress(book), 'aria-hidden': 'true' })))))),
     h('footer', {},
       books.length > 0 && h('p', { className: 'quiet' }, `${count(books.length, 'book')}, ${megabytes(total)} in all`),
-      h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations')),
+      h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
       h('p', { className: 'quiet' }, isHomeScreen()
         ? 'Books here are separate from any you added in Safari.'
         : 'Books added in Safari stay in Safari. If you open the app from your Home Screen, add them again there.'),
-      h('p', { className: 'quiet' }, `Phase 5: player. Version ${__BUILD__}`)),
+      h('p', { className: 'quiet' }, `Version ${__BUILD__}`)),
   ];
 }
 
@@ -127,7 +129,7 @@ function bookScreen(book: Book): Child[] {
   };
   update();
   const problem = h('p', { className: 'bad', role: 'alert' });
-  const audio = bookAudio(book);
+  const audio = bookAudio(book, (chapter) => player.forget(book, chapter));
   const size = h('p', { className: 'quiet' });
   const play = h('button', { className: 'primary', onclick: () => listen(book) });
   const where = h('p', { className: 'quiet' });
@@ -257,6 +259,8 @@ function playScreen(book: Book): Child[] {
   return screen.nodes;
 }
 
+const back = () => h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back');
+
 function goBack(event: Event): void {
   if (shown === null || history.length < 2) return;
   event.preventDefault();
@@ -269,7 +273,7 @@ function render(): void {
   deck = () => {};
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
   const book = books.find((b) => b.id === id);
-  const screen = hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back'), ...wordsScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
+  const screen = hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
   refreshPlayer();
   if (shown === hash) return;
@@ -291,6 +295,12 @@ async function begin(): Promise<void> {
   render();
   try {
     books = await listBooks();
+    const lost = placedBooks().filter((id) => !books.some((b) => b.id === id));
+    if (lost.length) {
+      notices = [{ bad: true, title: `iOS cleared ${lost.length === 1 ? 'a book' : `${lost.length} books`}`,
+        text: 'This can happen when the phone runs short of space or the app is not opened for some weeks. Please add your books again.' }];
+      lost.forEach(forgetPlace);
+    }
     await Promise.all(books.flatMap((book) => [loadCover(book), loadTracks(book)]));
   } catch (error) {
     notices = [{ bad: true, title: 'Your library could not be opened', text: reason(error) }];
@@ -300,6 +310,7 @@ async function begin(): Promise<void> {
   const last = books.find((b) => b.id === latest());
   if (last?.place && last.chapters[last.place.chapter] && last.place.fraction < 1) player.open(last, last.place.chapter, last.place.seconds, false);
   render();
+  void tidyFinished().catch(() => {});
   await setUpServiceWorker();
 }
 

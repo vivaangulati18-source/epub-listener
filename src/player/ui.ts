@@ -1,7 +1,8 @@
 /** The player's screen, the small bar at the bottom of the others, and the lock screen's controls. */
-import { chapterStatus, clock, loadedTrack, nextChapters, preparer } from '../audio-ui';
+import { keep } from '../lib/local';
+import { chapterStatus, clock, dropTrack, loadedTrack, nextChapters, preparer } from '../audio-ui';
 import type { Book } from '../books/shelf';
-import { audioOf } from '../books/tracks';
+import { LostAudio, audioOf } from '../books/tracks';
 import { type Child, card, h } from '../ui/dom';
 import { savePlace } from './places';
 import { Player, fullLength } from './player';
@@ -14,17 +15,32 @@ const FORWARD = 30;
 const audio = h('audio', { preload: 'auto', id: 'player' });
 document.body.append(audio);
 
+/** Set by the storage rules. */
+export const hooks: { finished: (book: Book, chapter: number) => void } = { finished: () => {} };
+
 export const player = new Player({
   audio,
   track: loadedTrack,
-  open: (book, track) => audioOf(book.id, track),
+  open: async (book, track) => {
+    try {
+      return await audioOf(book.id, track);
+    } catch (error) {
+      // iOS cleared it, unless it has just been replaced by the finished file. Make it again.
+      if (error instanceof LostAudio && loadedTrack(book, track.chapter) === track) {
+        await dropTrack(book, track.chapter);
+        if (player.playing && player.chapter === track.chapter) preparer.urgent(book, track.chapter);
+      }
+      throw error;
+    }
+  },
+  finished: (book, chapter) => hooks.finished(book, chapter),
   prepare: (book, chapter) => {
     const track = loadedTrack(book, chapter);
     if (track?.state !== 'done') preparer.urgent(book, chapter);
     const done = (i: number) => loadedTrack(book, i)?.state === 'done';
     const included = book.chapters.flatMap((c, i) => (c.include && i > chapter ? [i] : []));
     const next = included.find((i) => !(done(i) && !loadedTrack(book, i)!.pieces)); // Pass over empty ones.
-    if (next !== undefined && !done(next)) preparer.add(book, [next]);
+    if (next !== undefined && !done(next)) preparer.add(book, [next], true);
   },
   save: (book, place) => {
     book.place = place;
@@ -114,7 +130,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
 
   const speed = h('select', { onchange: () => {
     player.setRate(Number(speed.value));
-    localStorage.setItem(RATE_KEY, speed.value);
+    keep(RATE_KEY, speed.value);
   } }, ...RATES.map((r) => h('option', { value: r }, `${r}×`)));
   const sleep = h('select', { onchange: () => player.setSleep(sleep.value === 'chapter' ? 'chapter' : Number(sleep.value) || null) },
     h('option', { value: '' }, 'Off'), ...[5, 10, 15, 30, 45, 60].map((m) => h('option', { value: m }, `${m} minutes`)), h('option', { value: 'chapter' }, 'End of chapter'));

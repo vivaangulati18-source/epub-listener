@@ -1,4 +1,5 @@
 /** The voice model, loaded when first needed, shared by everything that speaks, and restarted if it gets stuck. */
+import { keep } from '../lib/local';
 import { createEngine } from '../engine';
 import { downloadModel } from '../engine/download';
 import { modelById } from '../engine/models';
@@ -114,7 +115,7 @@ export class Voicebox {
     if (known[key] > 0) return known[key];
     const { pcm } = await this.speak(SAMPLE, { ...settings, pace: 1, pause: 1 }, signal);
     const level = speechLevel(new ToneFilter(this.rate, settings.warmth).process(trimSilence(pcm, this.rate)), this.rate);
-    localStorage.setItem(LEVELS_KEY, JSON.stringify({ ...known, [key]: level }));
+    keep(LEVELS_KEY, JSON.stringify({ ...known, [key]: level }));
     return level;
   }
 

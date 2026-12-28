@@ -57,7 +57,13 @@ export async function importBook(
   onProgress('Opening', 0);
   const epub = await Epub.open(file);
   const twin = existing.find((b) => b.size === file.size && b.title === epub.title && b.author === epub.author);
-  if (twin) throw new BookError(`“${twin.title}” is already in your library.`);
+  if (twin) {
+    if (await openBook(twin).then(() => true, () => false)) throw new BookError(`“${twin.title}” is already in your library.`);
+    // iOS cleared the file but not the rest. Put it back, and keep the place and the chosen chapters.
+    await store.set('files', `${twin.id}/book`, file);
+    await openBook(twin);
+    return twin;
+  }
   const chapters = await epub.chapters((f) => onProgress('Finding the chapters', f * 0.9));
   onProgress('Saving', 0.9);
   const cover = await epub.cover().then((c) => c && shrink(c)).catch(() => null);
@@ -84,7 +90,7 @@ export async function importBook(
 
 export async function openBook(book: Book): Promise<Epub> {
   const file = await store.get<Blob>('files', `${book.id}/book`);
-  if (!file || file.size !== book.size) throw new BookError('The saved copy of this book is missing. iOS may have cleared it. Delete the book and add it again.');
+  if (!file || file.size !== book.size) throw new BookError('The saved copy of this book is missing. iOS may have cleared it. Add the same file again, and your place will be kept.');
   return Epub.open(file);
 }
 

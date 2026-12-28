@@ -122,6 +122,14 @@ describe('playing a finished chapter', () => {
     expect(p.audio.history).toEqual(['c0-done#100']);
   });
 
+  it('saves the place before asking for audio, so that room is made in the right chapters', () => {
+    const p = phone();
+    let known: number | undefined;
+    p.setup.prepare = () => void (known = p.saved.at(-1)?.chapter);
+    p.player.open(p.book, 2);
+    expect(known).toBe(2);
+  });
+
   it('saves the place every few seconds, and when paused or hidden', async () => {
     const p = phone();
     p.tracks.set(0, track(0, 100));
@@ -226,6 +234,38 @@ describe('moving to the next chapter', () => {
     p.player.play();
     await p.run(2);
     expect(p.audio.heard.at(-1)![0]).toBe('c1-done#100');
+  });
+
+  it('reports a chapter as heard only when it is over, and never for a skip in the list', async () => {
+    const p = phone();
+    const heard: [number, number][] = [];
+    Object.assign(p.setup, { finished: (_: Book, chapter: number) => heard.push([chapter, p.player.chapter]) });
+    p.tracks.set(0, track(0, 10));
+    p.tracks.set(1, track(1, 100));
+    p.tracks.set(2, track(2, 100));
+    p.player.open(p.book, 0);
+    await p.run(8);
+    expect(heard).toEqual([]);
+    await p.run(4);
+    expect(heard).toEqual([[0, 1]]); // Chapter 1 is already playing by then.
+    p.player.open(p.book, 2);
+    await p.run(2);
+    expect(heard).toHaveLength(1);
+  });
+
+  it('makes a chapter again when iOS has cleared its audio, and keeps the place', async () => {
+    const p = phone();
+    p.tracks.set(0, track(0, 100));
+    p.setup.open.mockImplementationOnce(async () => {
+      p.tracks.delete(0);
+      throw new Error('missing');
+    });
+    p.player.open(p.book, 0, 30);
+    await p.run(1);
+    expect([p.player.playing, p.player.waiting]).toEqual([true, true]);
+    await p.update(track(0, 60, 'part'));
+    await p.run(1);
+    expect(p.audio.heard.filter(([url]) => url !== 'silence')[0]).toEqual(['c0-part#60', 30]);
   });
 
   it('stops at the end of the book', async () => {

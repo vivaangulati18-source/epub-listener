@@ -1,7 +1,8 @@
 /** Works through a queue of chapters, turning each into audio. */
 import { CheckedEncoder } from '../audio/encoder';
 import { type Book, openBook } from '../books/shelf';
-import { type Track, type Voices, finishTrack, listTracks, removeTrack, saveEmpty, savePiece } from '../books/tracks';
+import { FullError } from '../lib/store';
+import { LostAudio, type Track, type Voices, finishTrack, listTracks, removeTrack, saveEmpty, savePiece } from '../books/tracks';
 import { isDownloaded } from '../engine/download';
 import { modelById } from '../engine/models';
 import { keepAwake } from '../ui/wake-lock';
@@ -16,6 +17,8 @@ import { Voicebox } from './voicebox';
 export interface Job {
   book: Book;
   chapter: number;
+  /** The listener is at this chapter or the one before it, so it is made even if the audio limit is reached. */
+  needed?: boolean;
 }
 
 export interface Work extends Job {
@@ -46,6 +49,8 @@ export class Preparer {
   problem: string | null = null;
   readonly voicebox = new Voicebox();
   onchange: () => void = () => {};
+  /** Makes room before a chapter is begun. Throws, with the reason, if it cannot. */
+  room: (job: Job, urgent?: boolean) => Promise<void> = async () => {};
   /** Called whenever a chapter's saved audio changes. */
   ontrack: (bookId: string, track: Track) => void = () => {};
   #stop: AbortController | null = null;
@@ -57,9 +62,13 @@ export class Preparer {
     return [this.work, ...this.queue].some((j) => j?.book.id === bookId && j.chapter === chapter);
   }
 
-  add(book: Book, chapters: number[]): void {
+  add(book: Book, chapters: number[], needed = false): void {
     this.problem = null;
-    for (const chapter of chapters) if (!this.has(book.id, chapter)) this.queue.push({ book, chapter });
+    for (const chapter of chapters) {
+      const queued = this.queue.find((j) => j.book.id === book.id && j.chapter === chapter);
+      if (queued) queued.needed ||= needed;
+      else if (!this.has(book.id, chapter)) this.queue.push({ book, chapter, needed });
+    }
     if (!this.#stop && this.queue.length) void this.#run();
     this.onchange();
   }
@@ -69,8 +78,8 @@ export class Preparer {
     const { work } = this;
     if (work?.book.id === book.id && work.chapter === chapter) return;
     this.queue = this.queue.filter((j) => j.book.id !== book.id || j.chapter !== chapter);
-    if (work) this.queue.unshift({ book: work.book, chapter: work.chapter });
-    this.queue.unshift({ book, chapter });
+    if (work) this.queue.unshift({ book: work.book, chapter: work.chapter, needed: work.needed });
+    this.queue.unshift({ book, chapter, needed: true });
     this.problem = null;
     if (this.#stop) this.#yield?.abort(new DOMException('Something more urgent', 'AbortError'));
     else void this.#run();
@@ -110,7 +119,22 @@ export class Preparer {
           this.onchange();
           const mine = (this.#yield = new AbortController());
           stop.signal.addEventListener('abort', () => mine.abort(stop.signal.reason), { once: true });
-          await this.#prepare(this.work, mine.signal).catch((error) => {
+          try {
+            await this.room(job);
+          } catch (error) {
+            // No room for extras. What the listener needs next is still made.
+            this.problem = error instanceof Error ? error.message : 'There is no room for more audio.';
+            this.queue = this.queue.filter((j) => j.needed);
+            continue;
+          }
+          const { work } = this;
+          await this.#prepare(work, mine.signal).catch(async (error) => {
+            if (mine.signal.aborted && !stop.signal.aborted) return;
+            if (error instanceof LostAudio) await removeTrack(job!.book.id, job!.chapter); // Start this chapter again.
+            else if (error instanceof FullError) await this.room(job!, true); // Delete what has been heard, then carry on.
+            else throw error;
+            await this.#prepare(work, mine.signal);
+          }).catch((error) => {
             if (!mine.signal.aborted || stop.signal.aborted) throw error;
           });
         }

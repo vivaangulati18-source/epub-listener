@@ -1,3 +1,4 @@
+import { keep } from './lib/local';
 import './style.css';
 import { silentWav } from './lib/audio';
 import { deleteModelsExcept, leftoverModels } from './engine/download';
@@ -53,7 +54,7 @@ function loadDraft(): Draft {
     text: typeof raw.text === 'string' ? raw.text.slice(0, MAX_TEXT) : '',
   };
 }
-const saveDraft = () => localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+const saveDraft = () => keep(DRAFT_KEY, JSON.stringify(draft));
 
 function setLibrary(next: Library): void {
   library = next;
@@ -327,7 +328,7 @@ function savedCard(): HTMLElement {
       h('div', {}, h('h3', {}, voice.name), h('p', { className: 'quiet' }, facts(voice.settings).map(([k, v]) => (k === 'Voice' ? v : `${k.toLowerCase()} ${v.toLowerCase()}`)).join(' · '))),
       h('div', { className: 'pair' }, role(voice, 'narrator', 'Narrator'), role(voice, 'dialogue', 'Dialogue')),
       h('div', { className: 'pair' },
-        h('button', { id: `open-${voice.id}`, 'aria-label': `Open ${voice.name} in version ${draft.editing}`, onclick: () => {
+        h('button', { id: `open-${voice.id}`, 'aria-label': `Open in ${draft.editing}: ${voice.name}`, onclick: () => {
           draft[draft.editing] = { ...voice.settings };
           changed(true);
         } }, `Open in ${draft.editing}`),

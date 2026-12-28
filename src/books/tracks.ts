@@ -1,13 +1,16 @@
 /** The audio made for each chapter: pieces while it is being made, then a single file. */
 import { type Codec, type Frames, framesToSeconds, mp4File } from '../audio/mp4';
 import { store } from '../lib/store';
-import type { VoiceSettings } from '../voice/settings';
+import { type VoiceSettings, sameSettings } from '../voice/settings';
 
 export interface Voices {
   narrator: VoiceSettings;
   /** Null when the narrator reads the dialogue too. */
   dialogue: VoiceSettings | null;
 }
+
+export const sameVoices = (a: Voices, b: Voices): boolean =>
+  sameSettings(a.narrator, b.narrator) && (a.dialogue && b.dialogue ? sameSettings(a.dialogue, b.dialogue) : a.dialogue === b.dialogue);
 
 export interface Track {
   chapter: number;
@@ -32,6 +35,11 @@ export interface Track {
   doubts: number;
 }
 
+/** iOS cleared audio that should be here. It can simply be made again. */
+export class LostAudio extends Error {
+  override message = 'The audio of this chapter is missing. iOS may have cleared it.';
+}
+
 const number = (n: number): string => String(n).padStart(6, '0');
 const trackKey = (book: string, chapter: number) => `${book}/track/${number(chapter)}`;
 const folder = (book: string, chapter: number) => `${book}/audio/${number(chapter)}`;
@@ -49,7 +57,7 @@ async function pieces(book: string, track: Track): Promise<Frames[]> {
   const found: Frames[] = [];
   for (let i = 0; i < track.pieces; i++) {
     const frames = await store.get<Frames>('files', pieceKey(book, track.chapter, i));
-    if (!frames) throw new Error('Part of this chapter’s audio is missing. iOS may have cleared it. Delete the audio and make it again.');
+    if (!frames) throw new LostAudio();
     found.push(frames);
   }
   return found;
@@ -78,9 +86,12 @@ export async function audioOf(book: string, track: Track): Promise<{ file: Blob;
     return { file: mp4File(made, track.codec, track.rate), ends };
   }
   const file = await store.get<Blob>('files', fileKey(book, track.chapter));
-  if (!file) throw new Error('The audio of this chapter is missing. iOS may have cleared it. Delete the audio and make it again.');
+  if (!file) throw new LostAudio();
   return { file, ends: [] };
 }
+
+/** Delete the audio of a whole book. */
+export const removeTracks = (book: string): Promise<void> => store.write('files', [], [within(`${book}/track`), within(`${book}/audio`)]);
 
 export const removeTrack = (book: string, chapter: number): Promise<void> =>
   store.write('files', [], [trackKey(book, chapter), within(folder(book, chapter))]);

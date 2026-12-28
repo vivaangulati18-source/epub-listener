@@ -1,10 +1,9 @@
 # EPUB Listener
 
-A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
+A personal web app that turns EPUB books into audiobooks on an iPhone. The speech is made on
 the phone itself: no account, no API key, no server, and books never leave the device.
 
-**Status: phase 5 of 6.** You can add EPUB books and listen to them. Storage limits and automatic clean-up
-are still to come.
+Books, voices, listening and storage all work without a connection once the voice has been downloaded.
 
 ## Set up on a Chromebook
 
@@ -54,8 +53,8 @@ your books, ratings and recordings are not: they are only ever stored on your ph
 1. Open the address in **Safari**.
 2. Tap **Share**, then **Add to Home Screen**, then **Add**.
 
-Safari and the Home Screen app keep **separate storage**. Models, recordings and ratings made in
-one do not appear in the other, so do the voice test in one place from start to finish.
+Safari and the Home Screen app keep **separate storage**. Books, audio and voices in one do not appear
+in the other, so pick one and stay with it.
 
 ## How it works
 
@@ -69,6 +68,7 @@ one do not appear in the other, so do the voice test in one place from start to 
 | Opening EPUBs: zip, chapters, clean text | `src/epub/` |
 | Preparing text: numbers, names, dialogue, pauses | `src/speech/speakable.ts`, `dialogue.ts`, `plan.ts` |
 | Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
+| Storage: limits, clean-up, settings | `src/storage-ui.ts`, `src/books/room.ts`, `src/settings.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
 | The voice studio (`studio.html`) | `src/studio.ts` |
@@ -113,7 +113,17 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - A chapter that is not ready yet starts playing from its first sentences, and changes to the finished file during a pause.
 - The next chapter starts by itself. iOS may refuse this while the phone is locked; the place is kept, and Play carries on.
 - With the phone locked, a chapter that is still being made may stop where the voice had got to.
-- Safari and the Home Screen app keep separate books and places. Pick one and stay with it.
+
+## Storage
+
+- Everything is kept in IndexedDB, which can save a chapter's piece and its record in one step, so a crash never leaves half
+  of one. The voice is in the browser's cache; places and settings are in localStorage, which saves at once.
+- A chapter's audio is deleted when it has been heard to the end. This can be turned off under Storage.
+- Audio is limited to 300 MB unless changed. At the limit, chapters behind the listener make room. Those still
+  ahead are never deleted without asking; the app stops preparing extra chapters and says so. Play still works.
+- If the phone is full, the app clears what has been heard and tries again. If that is not enough, it says so.
+- If iOS clears audio, it is made again from the same place. If it clears a book, add the same file again.
+- Changing voices affects chapters prepared from then on. The book's page offers to make the others again.
 
 ## The chosen voice
 

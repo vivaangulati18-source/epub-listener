@@ -1,4 +1,5 @@
 /** The user's saved voices, and which of them reads what. */
+import { keep } from '../lib/local';
 import { PLAIN, type VoiceSettings, clean } from './settings';
 
 export interface SavedVoice {
@@ -48,7 +49,7 @@ export function parseLibrary(json: string | null): Library {
 
 export const loadLibrary = (): Library => parseLibrary(localStorage.getItem(KEY));
 /** localStorage saves at once, so nothing is lost if the app is closed right after a tap. */
-export const storeLibrary = (library: Library): void => localStorage.setItem(KEY, JSON.stringify({ ...library, version: 3 }));
+export const storeLibrary = (library: Library): boolean => keep(KEY, JSON.stringify({ ...library, version: 3 }));
 
 export const findByName = (library: Library, name: string): SavedVoice | undefined =>
   library.voices.find((v) => v.name.toLowerCase() === name.trim().toLowerCase());

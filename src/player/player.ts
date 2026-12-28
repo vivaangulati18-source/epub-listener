@@ -22,6 +22,8 @@ export interface PlayerSetup {
   /** Make sure this chapter, and the one after it, are being made. */
   prepare(book: Book, chapter: number): void;
   save(book: Book, place: Place): void;
+  /** A chapter has been heard to its end, and the next one is about to begin. */
+  finished?(book: Book, chapter: number): void;
 }
 
 interface Source {
@@ -139,6 +141,7 @@ export class Player {
     this.playing = true;
     this.message = '';
     this.#failedAt = null;
+    this.#save(); // First, so that making room knows which chapters are behind.
     this.setup.prepare(this.book, this.chapter);
     if (this.#source && !audio.error) {
       if (this.#spare?.chapter === this.chapter && this.#spare.done && !this.#source.done) this.#attach(this.#spare, this.seconds);
@@ -287,7 +290,9 @@ export class Player {
     try {
       const source = await this.#make(this.chapter);
       if (turn !== this.#turn) return void (source && URL.revokeObjectURL(source.url));
-      if (source) this.#attach(source, this.#at);
+      if (source) return this.#attach(source, this.#at);
+      this.waiting = this.playing; // Its audio was lost, and is being made again.
+      this.onchange();
     } catch (error) {
       if (turn === this.#turn) this.#halt(error instanceof Error ? error.message : 'This chapter could not be opened.');
     }
@@ -429,6 +434,7 @@ export class Player {
       this.message = 'You have reached the end of the book.';
       return this.onchange();
     }
+    const heard = this.chapter;
     const stop = this.sleep === 'chapter';
     if (stop) {
       this.sleep = null;
@@ -445,6 +451,7 @@ export class Player {
       void this.#load();
     }
     this.#save();
+    this.setup.finished?.(book, heard);
     if (stop) this.message = 'The sleep timer stopped the book at the end of the chapter.';
     else this.setup.prepare(book, next);
     this.onchange();

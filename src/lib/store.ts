@@ -32,6 +32,11 @@ function open(): Promise<IDBDatabase> {
   return opening;
 }
 
+/** The phone, or what iOS allows this app, is full. */
+export class FullError extends Error {
+  override message = 'This phone does not have enough free space to save this. Delete some audio, books or other files on the phone, then try again.';
+}
+
 async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
   const attempt = async () => {
     const db = await open();
@@ -45,12 +50,13 @@ async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjec
   try {
     return await attempt();
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'InvalidStateError') {
+    // iOS sometimes drops the connection to its database. Connecting again usually works.
+    if (error instanceof DOMException && ['InvalidStateError', 'UnknownError'].includes(error.name)) {
       opening = null;
       return attempt();
     }
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-      throw new Error('This phone does not have enough free space to save this.');
+      throw new FullError();
     }
     throw error;
   }

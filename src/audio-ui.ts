@@ -1,6 +1,7 @@
 /** The parts of the library that prepare chapters and let the user listen to them. */
 import type { Book } from './books/shelf';
-import { type Track, listTracks, removeTrack } from './books/tracks';
+import { type Track, listTracks, removeTrack, sameVoices } from './books/tracks';
+import { isPast } from './books/room';
 import { LoudnessMeter, silentWav, toInt16, wavHeader } from './lib/audio';
 import { trimSilence } from './speech/finish';
 import { Preparer, currentVoices } from './speech/preparer';
@@ -38,6 +39,19 @@ export async function loadTracks(book: Book): Promise<void> {
 }
 const trackOf = (book: Book, chapter: number): Track | undefined => tracks.get(book.id)?.get(chapter);
 export const loadedTrack = trackOf;
+export const loadedTracks = (book: Book): Track[] => [...(tracks.get(book.id)?.values() ?? [])];
+/** Delete one chapter's audio. */
+export async function dropTrack(book: Book, chapter: number): Promise<void> {
+  tracks.get(book.id)?.delete(chapter);
+  await removeTrack(book.id, chapter);
+  live();
+}
+/** Chapters still ahead whose audio was made with voices other than the ones chosen now. */
+export function outdated(book: Book): number[] {
+  const now = currentVoices();
+  return loadedTracks(book).filter((t) => t.pieces > 0 && !isPast({ book, track: t }) && !preparer.has(book.id, t.chapter) && !sameVoices(t.voices, now))
+    .map((t) => t.chapter).sort((a, b) => a - b);
+}
 export const audioBytes = (book: Book): number => [...(tracks.get(book.id)?.values() ?? [])].reduce((sum, t) => sum + t.bytes, 0);
 export function forgetTracks(book: Book): void {
   tracks.delete(book.id);
@@ -90,11 +104,12 @@ function progressView(): { node: HTMLElement; update: () => void } {
   };
 }
 
-function voiceChoice(role: 'narrator' | 'dialogue'): HTMLElement {
+function voiceChoice(role: 'narrator' | 'dialogue', changed: () => void): HTMLElement {
   const library = loadLibrary();
   const select = h('select', { onchange: () => {
     const now = loadLibrary();
     storeLibrary(select.value ? { ...now, [role]: select.value } : { ...now, dialogue: null });
+    changed();
   } },
     role === 'dialogue' && h('option', { value: '' }, 'Same as the narrator'),
     ...library.voices.map((v) => h('option', { value: v.id }, v.name)));
@@ -103,7 +118,7 @@ function voiceChoice(role: 'narrator' | 'dialogue'): HTMLElement {
 }
 
 /** The audio card on a book's page. Returns the function that keeps it up to date. */
-export function bookAudio(book: Book): { node: HTMLElement; update: () => void } {
+export function bookAudio(book: Book, letGo: (chapter: number) => void): { node: HTMLElement; update: () => void } {
   const progress = progressView();
   const problem = h('p', { className: 'bad', role: 'alert' });
   const done = (i: number) => trackOf(book, i)?.state === 'done' || preparer.has(book.id, i);
@@ -111,9 +126,24 @@ export function bookAudio(book: Book): { node: HTMLElement; update: () => void }
   const more = h('button', { onclick: () => preparer.add(book, nextChapters(book, done, true)) }, 'Prepare more chapters');
   const stop = h('button', { onclick: () => void preparer.stop() }, 'Stop');
   const hint = h('p', { className: 'quiet' });
+  const oldText = h('p', {});
+  const old = h('div', { className: 'aside' }, oldText, h('button', { onclick: async () => {
+    const chapters = outdated(book);
+    if (!confirm(`Make ${chapters.length === 1 ? 'this chapter' : `these ${chapters.length} chapters`} again with the voices chosen now? The audio you have will be replaced.`)) return;
+    try {
+      for (const chapter of chapters) {
+        letGo(chapter);
+        await dropTrack(book, chapter);
+      }
+      preparer.add(book, chapters);
+    } catch (error) {
+      problem.textContent = reason(error);
+      problem.hidden = false;
+    }
+  } }, 'Make again with the new voices'));
   const update = () => {
     progress.update();
-    problem.textContent = preparer.problem ? `It stopped. ${preparer.problem}` : '';
+    problem.textContent = preparer.problem ?? '';
     problem.hidden = !preparer.problem;
     const busy = !!preparer.work;
     const next = nextChapters(book, done);
@@ -126,12 +156,17 @@ export function bookAudio(book: Book): { node: HTMLElement; update: () => void }
     if (!begun && book.place && usual.includes(next[0])) main.textContent = 'Prepare this chapter and the next';
     hint.textContent = busy ? '' : next.length ? `Next: ${next.map((i) => book.chapters[i].title).join(', ')}.` : 'Every chapter is ready.';
     hint.hidden = busy;
+    const stale = outdated(book).length;
+    old.hidden = !stale;
+    oldText.textContent = stale === 1
+      ? 'One prepared chapter uses other voices. It stays as it is unless you make it again.'
+      : `${stale} prepared chapters use other voices. They stay as they are unless you make them again.`;
   };
   update();
   return {
     update,
     node: card('Audio', progress.node, problem, hint, main, h('div', { className: 'pair' }, more, stop),
-      voiceChoice('narrator'), voiceChoice('dialogue'),
+      voiceChoice('narrator', () => update()), voiceChoice('dialogue', () => update()), old,
       h('p', { className: 'quiet' }, 'Voices apply to chapters you prepare from now on.'),
       h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations'))),
   };
@@ -158,8 +193,7 @@ export function chapterAudio(book: Book, chapter: number, play: () => void, eras
     if (!confirm(question)) return false;
     try {
       erased();
-      await removeTrack(book.id, chapter);
-      tracks.get(book.id)?.delete(chapter);
+      await dropTrack(book, chapter);
       return true;
     } catch (error) {
       problem.textContent = reason(error);
@@ -246,7 +280,7 @@ export function wordsScreen(): Child[] {
         h('button', { onclick: () => void hear(say.value || word.value) }, 'Hear it'),
         h('button', { className: 'primary', onclick: () => {
           if (!word.value.trim() || !say.value.trim()) return void (status.textContent = 'Fill in both boxes first.');
-          storeWords(setWord(loadWords(), word.value, say.value));
+          if (!storeWords(setWord(loadWords(), word.value, say.value))) return void (status.textContent = 'It could not be saved: the phone is full.');
           word.value = say.value = '';
           status.textContent = 'Saved.';
           draw();
