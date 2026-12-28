@@ -403,7 +403,7 @@ document.body.append(playerBar);
 function render(): void {
   const ready = !!session && preparationDone(session);
   app.replaceChildren(
-    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Voice test from phase 1'), h('a', { href: './' }, 'Back to the voice studio')),
+    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Voice test from phase 1'), h('a', { href: 'studio.html' }, 'Back to the voice studio')),
     ...[
       notice && h('section', { className: 'notice', role: 'status' }, h('h2', {}, notice.title), h('p', {}, notice.text)),
       failure && h('section', { className: 'notice', role: 'alert' }, h('h2', {}, 'Something went wrong'), h('p', {}, failure)),

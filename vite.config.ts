@@ -20,7 +20,7 @@ export default defineConfig({
   resolve: { conditions: ['onnxruntime-web-use-extern-wasm', 'module', 'browser', 'development|production'] },
   optimizeDeps: { exclude: ['phonon-tts', 'onnxruntime-web', 'uccharan'] },
   worker: { format: 'es' },
-  build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'test.html'] } },
+  build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'studio.html', 'test.html'] } },
   server: { headers: isolation },
   preview: { headers: isolation },
 });

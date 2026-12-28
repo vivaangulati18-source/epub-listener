@@ -18,9 +18,12 @@ export interface Library {
 
 const KEY = 'epub-listener.voices';
 
+const VINCENT: SavedVoice = { id: 'vincent', name: 'Vincent', settings: PLAIN };
+
+/** The narrator chosen in phase 2: Vincent with some of Otis's depth. */
 export const starter = (): Library => ({
-  voices: [{ id: 'vincent', name: 'Vincent', settings: PLAIN }],
-  narrator: 'vincent',
+  voices: [{ id: 'vincent-otis', name: 'Vincent and Otis', settings: { ...PLAIN, blend: 'otis', mix: 0.4 } }, VINCENT],
+  narrator: 'vincent-otis',
   dialogue: null,
 });
 
@@ -34,7 +37,10 @@ export function parseLibrary(json: string | null): Library {
     .filter((v) => v && typeof v.id === 'string' && typeof v.name === 'string')
     .map((v) => ({ id: v.id, name: v.name, settings: clean(v.settings) }));
   const role = (id: unknown) => voices.find((v) => v.id === id)?.id ?? null;
-  return { voices, narrator: role(raw.narrator), dialogue: role(raw.dialogue) };
+  const library = { voices, narrator: role(raw.narrator), dialogue: role(raw.dialogue) };
+  // The library the first studio began with, never changed since: bring in the chosen narrator.
+  const untouched = JSON.stringify(library) === JSON.stringify({ voices: [VINCENT], narrator: 'vincent', dialogue: null });
+  return untouched ? starter() : library;
 }
 
 export const loadLibrary = (): Library => parseLibrary(localStorage.getItem(KEY));

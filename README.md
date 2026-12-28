@@ -3,8 +3,8 @@
 A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
 the phone itself: no account, no API key, no server, and books never leave the device.
 
-**Status: phase 2 of 6.** The voice is chosen, and this version lets you shape and save your own narrators.
-It cannot open books yet.
+**Status: phase 3 of 6.** You can shape a narrator, add EPUB books and see what will be read. It cannot turn
+them into audio yet.
 
 ## Set up on a Chromebook
 
@@ -65,7 +65,9 @@ one do not appear in the other, so do the voice test in one place from start to 
 | `TTSEngine`, the interface every model sits behind | `src/engine/types.ts` |
 | Phonon, through its makers' library | `src/engine/phonon.ts` |
 | Kitten, Kokoro and Supertonic, through ONNX Runtime | `src/engine/onnx.ts`, `onnx.worker.ts` |
-| The voice studio (the main page) | `src/app.ts` |
+| The library (the main page) | `src/library.ts`, `src/books/shelf.ts` |
+| Opening EPUBs: zip, chapters, clean text | `src/epub/` |
+| The voice studio (`studio.html`) | `src/studio.ts` |
 | Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
 | Pauses and tone, applied while audio is made | `src/voice/pauses.ts`, `tone.ts` |
 | The voice test from phase 1 (`test.html`) | `src/test-page.ts`, `src/bench/` |
@@ -76,6 +78,16 @@ and WebAssembly can both run, both are timed on the same text and the faster one
 that one stops producing speech, the app says so and uses the other. Downloads carry on after a dropped
 connection. All
 recordings are brought to the same loudness, since louder voices otherwise seem better.
+
+## Books
+
+- EPUB 2 and 3. Files are read piece by piece, one page at a time, so large books do not fill the memory.
+- Pages are treated as untrusted. Only plain text is taken from them, their scripts never run, and the
+  library page has a security policy that stops it contacting any other site.
+- Left out of the text: page and line numbers, footnote markers and footnotes, and Project Gutenberg's license.
+- Unticked at first, but available: cover, title, copyright, contents, notes and index pages.
+- DRM-protected books are recognised and refused. The app does not remove DRM.
+- The tests build their own small EPUBs. No books are kept in this repository.
 
 ## The chosen voice
 

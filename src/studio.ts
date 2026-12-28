@@ -379,7 +379,7 @@ function changed(whole = false): void {
 function render(): void {
   const focus = document.activeElement?.id;
   app.replaceChildren(...[
-    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Phase 2: voice studio')),
+    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Voice studio'), h('a', { href: './' }, 'Back to your books')),
     compareCard(), adjustCard(), passageCard(), savedCard(), spaceCard(),
     h('footer', {}, h('a', { href: 'test.html' }, 'Voice test and lock screen test'), h('p', { className: 'quiet' }, `Version ${__BUILD__}`)),
   ].filter((x): x is HTMLElement => !!x));

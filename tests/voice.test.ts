@@ -100,16 +100,25 @@ describe('settings', () => {
 
 describe('saved voices', () => {
   const warm = PRESETS[0].settings;
+  const one = () => ({ voices: [{ id: 'vincent', name: 'Vincent', settings: PLAIN }], narrator: 'vincent', dialogue: null });
 
   it('starts with the chosen voice as narrator, and survives damaged data', () => {
-    expect(starter().narrator).toBe('vincent');
+    expect(starter().narrator).toBe('vincent-otis');
+    expect(describeVoice(starter().voices[0].settings)).toBe('Vincent 60%, Otis 40%');
     expect(parseLibrary('{oops')).toEqual(starter());
     expect(parseLibrary('{"voices":[{"id":"a","name":"A"}],"narrator":"gone"}')).toEqual({ voices: [{ id: 'a', name: 'A', settings: PLAIN }], narrator: null, dialogue: null });
   });
 
+  it('moves an untouched older library to the chosen narrator, but leaves a changed one alone', () => {
+    const old = { voices: [{ id: 'vincent', name: 'Vincent', settings: PLAIN }], narrator: 'vincent', dialogue: null };
+    expect(parseLibrary(JSON.stringify(old))).toEqual(starter());
+    const changed = { ...old, dialogue: 'vincent' };
+    expect(parseLibrary(JSON.stringify(changed))).toEqual(changed);
+  });
+
   it('saves, replaces by name, and keeps its own copy', () => {
     const settings = { ...warm };
-    let library = keepVoice(starter(), ' Evening ', settings, 'x');
+    let library = keepVoice(one(), ' Evening ', settings, 'x');
     settings.pace = 1.2;
     expect(library.voices[1]).toEqual({ id: 'x', name: 'Evening', settings: warm });
     library = keepVoice(library, 'evening', PLAIN, 'y');
@@ -119,7 +128,7 @@ describe('saved voices', () => {
   });
 
   it('gives out roles and takes them back', () => {
-    let library = assign(keepVoice(starter(), 'Evening', warm, 'x'), 'dialogue', 'x');
+    let library = assign(keepVoice(one(), 'Evening', warm, 'x'), 'dialogue', 'x');
     expect(library).toMatchObject({ narrator: 'vincent', dialogue: 'x' });
     expect(assign(library, 'dialogue', 'x').dialogue).toBeNull();
     library = removeVoice(removeVoice(library, 'vincent'), 'x');

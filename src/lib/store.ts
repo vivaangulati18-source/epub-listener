@@ -1,19 +1,28 @@
-/** A small wrapper over IndexedDB: one table for settings and results, one for audio. */
-type Table = 'state' | 'audio';
+/** A small wrapper over IndexedDB. `books` holds details; `files` the EPUBs and covers themselves. */
+const TABLES = ['state', 'audio', 'books', 'files'] as const;
+type Table = (typeof TABLES)[number];
 
 let opening: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('epub-listener', 1);
+    const request = indexedDB.open('epub-listener', 2);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore('state');
-      request.result.createObjectStore('audio');
+      for (const table of TABLES) if (!request.result.objectStoreNames.contains(table)) request.result.createObjectStore(table);
     };
     request.onsuccess = () => {
       // iOS can close the database while the app is in the background: open it again next time.
       request.result.onclose = () => (opening = null);
+      // Make way for a newer version of the app opened somewhere else.
+      request.result.onversionchange = () => {
+        request.result.close();
+        opening = null;
+      };
       resolve(request.result);
+    };
+    request.onblocked = () => {
+      opening = null;
+      reject(new Error('The app is open in another tab. Close that tab, then open this one again.'));
     };
     request.onerror = () => {
       opening = null;
@@ -41,7 +50,7 @@ async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjec
       return attempt();
     }
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-      throw new Error('This phone does not have enough free space to save the audio.');
+      throw new Error('This phone does not have enough free space to save this.');
     }
     throw error;
   }
@@ -49,6 +58,7 @@ async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjec
 
 export const store = {
   get: <T>(table: Table, key: string) => run<T | undefined>(table, 'readonly', (s) => s.get(key)),
+  all: <T>(table: Table) => run<T[]>(table, 'readonly', (s) => s.getAll()),
   set: (table: Table, key: string, value: unknown) => run(table, 'readwrite', (s) => s.put(value, key)),
   delete: (table: Table, key: string | IDBKeyRange) => run(table, 'readwrite', (s) => s.delete(key)),
   clear: (table: Table) => run(table, 'readwrite', (s) => s.clear()),
