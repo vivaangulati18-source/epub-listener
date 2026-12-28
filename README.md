@@ -3,7 +3,7 @@
 A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
 the phone itself: no account, no API key, no server, and books never leave the device.
 
-**Status: phase 1 of 6.** This version only compares voices, so that the right one can be chosen.
+**Status: phase 2 of 6.** The voice is chosen, and this version lets you shape and save your own narrators.
 It cannot open books yet.
 
 ## Set up on a Chromebook
