@@ -417,3 +417,39 @@ describe('places and lengths', () => {
     expect(parsePlaces(JSON.stringify({ a: good, b: { chapter: 'x' }, c: null }))).toEqual({ a: good });
   });
 });
+
+describe('one place for reading and listening', () => {
+  const marked = (seconds: number, extra: Partial<Track> = {}): Track => ({ ...track(0, seconds, 'part'), marks: [[0, 0], [1, 10], [2, 30]], ...extra });
+
+  it('plays from the start of the paragraph that was read', async () => {
+    const p = phone();
+    p.tracks.set(0, marked(60));
+    p.player.open(p.book, 0, 0, false);
+    await sleep();
+    p.player.moveTo(0, 30, 2);
+    expect(p.player.seconds).toBe(30);
+    expect(p.saved).toEqual([]);
+    p.player.play();
+    await sleep();
+    expect(p.audio.currentTime).toBeCloseTo(30, 0);
+  });
+
+  it('waits for audio that begins at the paragraph, and counts time from the start of the chapter', async () => {
+    const p = phone();
+    p.player.open(p.book, 0, 400, true, { block: 7, eye: true });
+    await sleep();
+    expect(p.player.waiting).toBe(true);
+    expect(p.saved.at(-1)).toMatchObject({ block: 7, eye: true });
+    await p.update(marked(20, { start: 7, offset: 390, skip: 0.6, share: 0.7, marks: [[7, 0], [8, 12]] }));
+    await sleep();
+    expect(p.player.waiting).toBe(false);
+    await p.run(5);
+    expect(p.audio.currentTime).toBeGreaterThan(4);
+    expect(p.player.seconds).toBeCloseTo(390 + p.audio.currentTime, 1);
+    p.player.skip(-15);
+    expect(p.player.seconds).toBe(390);
+    p.player.pause();
+    expect(p.saved.at(-1)).toMatchObject({ block: 7, chapter: 0 });
+    expect(p.saved.at(-1)!.eye).toBeFalsy();
+  });
+});

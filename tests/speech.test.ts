@@ -122,7 +122,7 @@ describe('planning a chapter', () => {
   const blocks: Block[] = [{ kind: 'heading', text: 'CHAPTER II' }, { kind: 'heading', text: 'The Lamp' }, text('“Come in,” she said. “Sit.”'), { kind: 'break', text: '' }, text('It was late'), text('—')];
 
   it('gives each part a voice and a pause', () => {
-    expect(planChapter(blocks, { twoVoices: true })).toEqual([
+    expect(planChapter(blocks, { twoVoices: true }).map(({ block: _, ...unit }) => unit)).toEqual([
       { text: 'Chapter two.', dialogue: false, pause: 'heading' },
       { text: 'The Lamp.', dialogue: false, pause: 'heading' },
       { text: '“Come in,”', dialogue: true, pause: 'join' },

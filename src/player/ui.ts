@@ -1,12 +1,13 @@
 /** The player's screen, the small bar at the bottom of the others, and the lock screen's controls. */
 import { keep } from '../lib/local';
 import { chapterStatus, clock, dropTrack, loadedTrack, nextChapters, preparer } from '../audio-ui';
-import type { Book } from '../books/shelf';
+import { blockNear, mustStartAt, sharesOf } from '../books/marks';
+import { type Book, openBook } from '../books/shelf';
 import { LostAudio, audioOf } from '../books/tracks';
 import { type Child, card, h } from '../ui/dom';
 import { backLink, pauseIcon, playIcon, skipIcon } from '../ui/icons';
 import { savePlace } from './places';
-import { Player, fullLength } from './player';
+import { type Place, Player, type Spot, fullLength } from './player';
 
 const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const RATE_KEY = 'epub-listener.rate';
@@ -35,13 +36,20 @@ export const player = new Player({
     }
   },
   finished: (book, chapter) => hooks.finished(book, chapter),
-  prepare: (book, chapter) => {
+  prepare: (book, chapter, spot) => {
     const track = loadedTrack(book, chapter);
-    if (track?.state !== 'done') preparer.urgent(book, chapter);
+    const start = spot && mustStartAt(track, spot.block, spot.seconds) ? spot.block : undefined;
+    if (track?.state !== 'done' || start !== undefined) preparer.urgent(book, chapter, start);
     const done = (i: number) => loadedTrack(book, i)?.state === 'done';
     const included = book.chapters.flatMap((c, i) => (c.include && i > chapter ? [i] : []));
     const next = included.find((i) => !(done(i) && !loadedTrack(book, i)!.pieces)); // Pass over empty ones.
-    if (next !== undefined && !done(next)) preparer.add(book, [next], true);
+    // The next chapter will be heard from its beginning, even if it was once started in the middle.
+    if (next !== undefined && (!done(next) || loadedTrack(book, next)!.start)) preparer.add(book, [next], true, loadedTrack(book, next)?.start ? 0 : undefined);
+    return start !== undefined;
+  },
+  locate: async (book, chapter, fraction) => {
+    const blocks = await (await openBook(book)).text(book.chapters[chapter]);
+    return blockNear(sharesOf(blocks.map((b) => (b.kind === 'break' ? 0 : b.text.length))), fraction).block;
   },
   save: (book, place) => {
     book.place = place;
@@ -78,8 +86,10 @@ function situation(): string {
   const { work } = preparer;
   if (player.book && !preparer.has(player.book.id, player.chapter)) return 'Preparing was stopped. Tap pause, then play, to carry on.';
   if (work && work.chapter === player.chapter && work.book === player.book && work.stage !== 'Reading aloud') return `${work.stage}…`;
-  return player.seconds > 1 ? 'Waiting for the voice to catch up…' : 'Making the first sentences…';
+  return player.seconds > player.offset + 1 && player.track ? 'Waiting for the voice to catch up…' : 'Making the first sentences…';
 }
+
+export const spotOf = (place: Place): Spot | null => (place.block === undefined ? null : { block: place.block, eye: !!place.eye });
 
 /** Start listening, from where the book was left unless a chapter is given. Call this from a tap. */
 export function listen(book: Book, chapter?: number): void {
@@ -89,13 +99,14 @@ export function listen(book: Book, chapter?: number): void {
   const target = chapter ?? (place && !finished ? place.chapter : first);
   const here = player.book === book && player.chapter === target;
   if (here && !finished) player.play();
-  else player.open(book, target, place?.chapter === target && !finished && place.fraction < 0.995 ? place.seconds : 0);
+  else if (place?.chapter === target && !finished && (place.fraction < 0.995 || place.eye)) player.open(book, target, place.seconds, true, spotOf(place));
+  else player.open(book, target);
   location.hash = '#play';
 }
 
 export const placeText = (book: Book): string => {
   const { place } = book;
-  if (!place || place.fraction === 0 && place.chapter === book.chapters.findIndex((c) => c.include)) return '';
+  if (!place || place.fraction === 0 && !place.block && place.chapter === book.chapters.findIndex((c) => c.include)) return '';
   return `${book.chapters[place.chapter]?.title ?? ''}, ${time(place.seconds)}`;
 };
 
@@ -122,6 +133,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   } }, ...RATES.map((r) => h('option', { value: r }, `${r}×`)));
   const sleep = h('select', { onchange: () => player.setSleep(sleep.value === 'chapter' ? 'chapter' : Number(sleep.value) || null) },
     h('option', { value: '' }, 'Off'), ...[5, 10, 15, 30, 45, 60].map((m) => h('option', { value: m }, `${m} minutes`)), h('option', { value: 'chapter' }, 'End of chapter'));
+  const text = h('a', { className: 'button' }, 'Read along');
   const sleepLeft = h('p', { className: 'quiet center' });
 
   const rows = book.chapters.flatMap((c, i) => {
@@ -147,12 +159,15 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
     status,
     h('div', { className: 'pair pills' },
       h('label', {}, 'Speed', speed), h('label', {}, 'Sleep', sleep)),
+    text,
     sleepLeft);
 
   const update = () => {
     const { chapter, track } = player;
     const name = book.chapters[chapter]?.title ?? '';
     if (title.textContent !== name) title.textContent = name;
+    const href = `#book/${book.id}/${chapter}`;
+    if (text.getAttribute('href') !== href) text.setAttribute('href', href);
     play.update();
     deck.classList.toggle('paused', !player.playing);
     const said = situation();
@@ -166,7 +181,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
     seek.style.setProperty('--done', `${(seek.valueAsNumber / Number(seek.max)) * 100}%`);
     left.textContent = `−${time(length - seconds)}`;
     seek.setAttribute('aria-valuetext', `${clock(seconds)} of ${clock(length)}`);
-    seek.style.setProperty('--ready', `${track?.state === 'done' ? 100 : ((track?.seconds ?? 0) / Math.max(1, length)) * 100}%`);
+    seek.style.setProperty('--ready', `${track?.state === 'done' ? 100 : ((player.offset + (track?.seconds ?? 0)) / Math.max(1, length)) * 100}%`);
     speed.value = String(player.rate);
     if (!player.sleep) sleep.value = '';
     sleepLeft.textContent = player.sleep && player.sleep !== 'chapter' ? `Stops in ${clock(Math.max(60, (player.sleep.until - Date.now()) / 1000))}.` : '';
@@ -236,7 +251,7 @@ function position(): void {
   const { duration, currentTime } = audio;
   if (!Number.isFinite(duration) || duration <= 0) return;
   try {
-    navigator.mediaSession?.setPositionState({ duration, position: Math.min(currentTime, duration), playbackRate: player.rate });
+    navigator.mediaSession?.setPositionState({ duration: player.offset + duration, position: player.offset + Math.min(currentTime, duration), playbackRate: player.rate });
   } catch { /* Only the lock screen's progress bar depends on it. */ }
 }
 for (const event of ['loadedmetadata', 'seeked', 'ratechange', 'playing']) audio.addEventListener(event, position);
@@ -250,7 +265,7 @@ handle('play', () => player.play());
 handle('pause', () => player.pause());
 handle('seekbackward', () => player.skip(-BACK));
 handle('seekforward', () => player.skip(FORWARD));
-handle('seekto', ({ seekTime }) => seekTime !== undefined && player.seek(seekTime));
+handle('seekto', ({ seekTime }) => seekTime !== undefined && player.seek(document.hidden ? Math.max(player.offset, seekTime) : seekTime));
 
 document.addEventListener('visibilitychange', () => document.hidden && player.hiding());
 addEventListener('pagehide', () => player.hiding());

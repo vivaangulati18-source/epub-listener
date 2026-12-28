@@ -27,10 +27,14 @@ export async function narrate({ units, track, speak, encoder, save, onProgress, 
   let piece: Float32Array[] = [];
   let seconds = 0;
   let started = performance.now();
+  // Audio begun before paragraphs were timed stays that way: half a list would mislead.
+  const timed = !track.pieces || !!track.marks;
+  let marks: [number, number][] = [];
   for (let i = track.next; i < units.length; i++) {
     signal.throwIfAborted();
     const { pcm, doubtful } = await speak(units[i]);
     signal.throwIfAborted();
+    if (units[i].block !== units[i - 1]?.block || i === track.next && !track.pieces) marks.push([units[i].block, track.seconds + seconds]);
     piece.push(pcm);
     seconds += pcm.length / rate;
     onProgress?.(i + 1);
@@ -53,6 +57,7 @@ export async function narrate({ units, track, speak, encoder, save, onProgress, 
       ...track,
       codec: encoder.codec,
       next: i + 1,
+      ...(timed && { marks: [...(track.marks ?? []), ...marks] }),
       pieces: track.pieces + 1,
       seconds: track.seconds + framesToSeconds(frames.sizes.length, encoder.codec, rate),
       bytes: track.bytes + frames.data.length,
@@ -63,6 +68,7 @@ export async function narrate({ units, track, speak, encoder, save, onProgress, 
     Object.assign(track, saved);
     started = now;
     piece = [];
+    marks = [];
     seconds = 0;
   }
 }

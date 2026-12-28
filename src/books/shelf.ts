@@ -4,7 +4,7 @@ import type { Chapter } from '../epub/book';
 import { BookError } from '../epub/errors';
 import { store } from '../lib/store';
 import { forgetPlace, placeOf } from '../player/places';
-import { forgetReading } from './reading';
+import type { Place } from '../player/player';
 
 export interface ShelfChapter extends Chapter {
   /** Whether it will be read aloud. */
@@ -23,7 +23,7 @@ export interface Book {
   coverSize: number;
   chapters: ShelfChapter[];
   /** Where listening stopped. */
-  place: { chapter: number; seconds: number; fraction: number } | null;
+  place: Place | null;
 }
 
 /** Vincent read the phase 1 passage of 325 words in 106 seconds. */
@@ -99,7 +99,6 @@ export async function openBook(book: Book): Promise<Epub> {
 export async function removeBook(id: string): Promise<void> {
   await store.delete('books', id);
   forgetPlace(id);
-  forgetReading(id);
   await store.delete('files', IDBKeyRange.bound(`${id}/`, `${id}/\uffff`));
 }
 

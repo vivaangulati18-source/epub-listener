@@ -180,6 +180,9 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
 .chapters small.ready { color: var(--accent); font-weight: 600; }
 .chapters small.ready:empty { display: none; }
 .reading { display: grid; gap: 1rem; font: 1.1rem/1.62 ui-serif, Georgia, serif; letter-spacing: 0; overflow-wrap: anywhere; }
+.reading > * { transition: color 0.4s; }
+.reading.voiced > :not(.spoken) { color: var(--quiet); }
+.follow { position: fixed; z-index: 3; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 6.5rem); transform: translateX(-50%); width: auto; padding-inline: 1.4rem; white-space: nowrap; background: #4a2015; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5); }
 .scene { text-align: center; color: var(--quiet); }
 
 /* Audio */

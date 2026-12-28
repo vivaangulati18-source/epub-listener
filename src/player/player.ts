@@ -5,6 +5,7 @@
  */
 import type { Book } from '../books/shelf';
 import type { Track } from '../books/tracks';
+import { blockOf, endOf, offsetOf, timeOf } from '../books/marks';
 import { silentWav } from '../lib/audio';
 
 export interface Place {
@@ -12,6 +13,17 @@ export interface Place {
   seconds: number;
   /** How far through the chapter, from 0 to 1. */
   fraction: number;
+  /** The paragraph, when it is known, and how far through it, from 0 to 1. */
+  block?: number;
+  part?: number;
+  /** Set by reading, not by listening: the voice should begin with that paragraph. */
+  eye?: boolean;
+}
+
+/** A paragraph to start from. When it came from reading, it matters more than the time. */
+export interface Spot {
+  block: number;
+  eye: boolean;
 }
 
 export interface PlayerSetup {
@@ -19,8 +31,10 @@ export interface PlayerSetup {
   track(book: Book, chapter: number): Track | undefined;
   /** The sound made so far, and where its pieces end, in seconds. */
   open(book: Book, track: Track): Promise<{ file: Blob; ends: number[] }>;
-  /** Make sure this chapter, and the one after it, are being made. */
-  prepare(book: Book, chapter: number): void;
+  /** Make sure this chapter, and the one after it, are being made. True if it is being made from the paragraph given. */
+  prepare(book: Book, chapter: number, spot?: { block: number; seconds: number }): boolean | void;
+  /** The paragraph at a moment there is no audio for. */
+  locate?(book: Book, chapter: number, fraction: number): Promise<number>;
   save(book: Book, place: Place): void;
   /** A chapter has been heard to its end, and the next one is about to begin. */
   finished?(book: Book, chapter: number): void;
@@ -28,6 +42,8 @@ export interface PlayerSetup {
 
 interface Source {
   chapter: number;
+  /** Where in the chapter it begins. The other times in here count from there. */
+  offset: number;
   done: boolean;
   seconds: number;
   ends: number[];
@@ -44,9 +60,10 @@ export const nextIncluded = (book: Book, after: number): number => book.chapters
 
 /** How long a chapter will be once it is finished: exact when it is, a good guess before. */
 export function fullLength(book: Book, chapter: number, track?: Track): number {
-  if (track?.state === 'done') return track.seconds;
-  const share = track?.share ?? 0;
-  if (track && share > 0.02) return track.seconds / share;
+  if (track?.state === 'done') return endOf(track);
+  const skip = track?.skip ?? 0;
+  const share = (track?.share ?? 0) - skip;
+  if (track && share > 0.02) return offsetOf(track) + (track.seconds / share) * (1 - skip);
   return (book.chapters[chapter]?.words ?? 0) / 3;
 }
 
@@ -68,6 +85,10 @@ export class Player {
   #spare: Source | null = null;
   #sparing = '';
   #at = 0;
+  /** Where to start once there is audio for it. */
+  #want: Spot | null = null;
+  /** The place was set from outside and nothing was played since, so there is nothing to save. */
+  #theirs = false;
   #settling = false;
   #turn = 0;
   #savedAt = 0;
@@ -107,7 +128,12 @@ export class Player {
   // -------------------------------------------------------------- what the buttons do
 
   get seconds(): number {
-    return this.#source && !this.#settling ? this.setup.audio.currentTime : this.#at;
+    return this.#source && !this.#settling ? this.#source.offset + this.setup.audio.currentTime : this.#at;
+  }
+
+  /** Where in the chapter the audio begins. */
+  get offset(): number {
+    return this.#source?.offset ?? offsetOf(this.track);
   }
 
   get track(): Track | undefined {
@@ -115,16 +141,18 @@ export class Player {
   }
 
   get length(): number {
-    return this.book ? Math.max(fullLength(this.book, this.chapter, this.track), this.#source?.seconds ?? 0) : 0;
+    return this.book ? Math.max(fullLength(this.book, this.chapter, this.track), this.#source ? this.#source.offset + this.#source.seconds : 0) : 0;
   }
 
   /** Go to a place in a book. Call from a tap when `play` is true. */
-  open(book: Book, chapter: number, seconds = 0, play = true): void {
+  open(book: Book, chapter: number, seconds = 0, play = true, spot: Spot | null = null): void {
     if (this.book) this.#save();
     this.#drop();
     this.book = book;
     this.chapter = chapter;
     this.#at = Math.max(0, seconds);
+    this.#want = spot;
+    this.#theirs = !play;
     this.#failedAt = null;
     this.message = '';
     if (play) this.play();
@@ -135,14 +163,34 @@ export class Player {
     }
   }
 
+  /** Reading has moved the place. The sound follows, silently, unless it is playing. */
+  moveTo(chapter: number, seconds: number, block: number): void {
+    if (!this.book || this.playing) return;
+    const source = this.#source;
+    this.message = '';
+    if (source?.chapter === chapter && !this.#settling && timeOf(this.track, block) === seconds && seconds >= source.offset && seconds < source.offset + source.seconds) {
+      this.setup.audio.currentTime = seconds - source.offset;
+      this.#want = null;
+    } else {
+      this.#drop();
+      this.#want = { block, eye: true };
+    }
+    this.chapter = chapter;
+    this.#at = seconds;
+    this.#theirs = true;
+    this.onchange();
+  }
+
   play(): void {
     if (!this.book) return;
     const { audio } = this.setup;
     this.playing = true;
     this.message = '';
     this.#failedAt = null;
+    this.#theirs = false;
+    this.#aim();
     this.#save(); // First, so that making room knows which chapters are behind.
-    this.setup.prepare(this.book, this.chapter);
+    this.#prepare();
     if (this.#source && !audio.error) {
       if (this.#spare?.chapter === this.chapter && this.#spare.done && !this.#source.done) this.#attach(this.#spare, this.seconds);
       else if (audio.ended) this.#advance(false);
@@ -169,18 +217,36 @@ export class Player {
   }
 
   seek(seconds: number): void {
+    const { book, chapter, track, setup } = this;
+    this.#theirs = false;
+    const missing = seconds < offsetOf(track) - 1 || !this.#source && (!track || seconds > endOf(track));
+    if (book && missing && setup.locate) {
+      // There is no audio there. Make it, from the paragraph at about that place.
+      const turn = this.#turn;
+      void setup.locate(book, chapter, Math.min(1, Math.max(0, seconds) / Math.max(1, this.length))).then((block) => {
+        if (turn !== this.#turn || book !== this.book) return;
+        this.open(book, chapter, seconds, this.playing, { block, eye: true });
+        this.#theirs = false;
+        this.#save();
+      }, () => {});
+      return;
+    }
+    this.#want = null;
     // A longer version may be waiting for a pause to take over. If the jump needs it, use it now.
-    const longer = this.#source && this.#spare?.chapter === this.chapter && seconds > this.#source.seconds - 0.3 ? this.#spare : null;
-    const available = longer?.seconds ?? this.#source?.seconds ?? this.track?.seconds ?? 0;
-    this.#at = Math.max(0, Math.min(seconds, Math.max(0, available - 0.3)));
+    const longer = this.#source && this.#spare?.chapter === this.chapter && seconds > this.#source.offset + this.#source.seconds - 0.3 ? this.#spare : null;
+    const from = longer ?? this.#source;
+    const offset = from?.offset ?? offsetOf(track);
+    const available = from?.seconds ?? track?.seconds ?? 0;
+    this.#at = offset + Math.max(0, Math.min(seconds - offset, available - 0.3));
     if (longer) this.#attach(longer, this.#at);
-    else if (this.#source && !this.#settling) this.setup.audio.currentTime = this.#at;
+    else if (this.#source && !this.#settling) this.setup.audio.currentTime = this.#at - this.#source.offset;
     this.#save();
     this.onchange();
   }
 
   skip(seconds: number): void {
-    this.seek(this.seconds + seconds);
+    // Never back past where the audio begins: with the phone locked, nothing new could be made.
+    this.seek(Math.max(this.offset, this.seconds + seconds));
   }
 
   setRate(rate: number): void {
@@ -201,6 +267,8 @@ export class Player {
     if (this.#spare && this.book === book && (chapter === undefined || chapter === this.#spare.chapter)) this.#dropSpare();
     if (this.book !== book || chapter !== undefined && chapter !== this.chapter) return;
     this.pause();
+    const spot = blockOf(this.track, this.#at);
+    if (spot) this.#want ??= { block: spot.block, eye: false }; // Its new audio may start elsewhere.
     this.#drop();
     if (chapter === undefined) this.book = null;
     this.onchange();
@@ -225,10 +293,36 @@ export class Player {
   // -------------------------------------------------------------- inner workings
 
   #save(): void {
-    if (!this.book) return;
+    if (!this.book || this.#theirs) return;
     this.#savedAt = Date.now();
     const seconds = this.seconds;
-    this.setup.save(this.book, { chapter: this.chapter, seconds, fraction: Math.min(1, this.length ? seconds / this.length : 0) });
+    const spot = this.#want ? { block: this.#want.block, part: 0, eye: this.#want.eye } : blockOf(this.track, seconds);
+    this.setup.save(this.book, { chapter: this.chapter, seconds, fraction: Math.min(1, this.length ? seconds / this.length : 0), ...spot });
+  }
+
+  /** Audio made from the middle of a chapter is of no use for starting before that. */
+  #aim(): void {
+    if (!this.#want && this.track?.start && this.#at < offsetOf(this.track) - 1) this.#want = { block: 0, eye: true };
+  }
+
+  #prepare(): void {
+    const want = this.#want;
+    if (this.setup.prepare(this.book!, this.chapter, want ? { block: want.block, seconds: this.#at } : undefined)) want!.eye = true;
+  }
+
+  /** Turn the paragraph wanted into a time, if there is audio for it. False while there is not. */
+  #resolve(track: Track): boolean {
+    const want = this.#want;
+    const within = this.#at >= offsetOf(track) - 1 && (track.state === 'done' || this.#at < endOf(track) - 0.05);
+    if (want) {
+      const time = timeOf(track, want.block);
+      if (time !== undefined && (want.eye || !within)) this.#at = time;
+      else if (!within || want.eye && track.marks || want.block < (track.start ?? 0)) return false;
+    } else if (!within) return false;
+    this.#at = Math.max(this.#at, offsetOf(track));
+    if (track.state === 'part' && this.#at >= endOf(track) - 0.05) return false;
+    this.#want = null;
+    return true;
   }
 
   /** iOS only lets a player start by itself later if a tap has started it once. */
@@ -273,7 +367,7 @@ export class Player {
       if (!track?.pieces) return null;
       try {
         const { file, ends } = await this.setup.open(book, track);
-        return { chapter, done: track.state === 'done', seconds: track.seconds, ends, url: URL.createObjectURL(file) };
+        return { chapter, offset: offsetOf(track), done: track.state === 'done', seconds: track.seconds, ends, url: URL.createObjectURL(file) };
       } catch (error) {
         // The pieces are deleted when a chapter is finished. If that just happened, use the finished file.
         if (attempt || this.setup.track(book, chapter) === track) throw error;
@@ -286,7 +380,7 @@ export class Player {
     const turn = ++this.#turn;
     const { track } = this;
     if (track?.state === 'done' && !track.pieces) return this.#next(); // Nothing to read in it.
-    if (!track || track.state === 'part' && track.seconds <= this.#at + 0.05) {
+    if (!track || !this.#resolve(track)) {
       this.waiting = this.playing;
       return this.onchange();
     }
@@ -294,7 +388,10 @@ export class Player {
       const source = await this.#make(this.chapter);
       if (turn !== this.#turn) return void (source && URL.revokeObjectURL(source.url));
       if (source) return this.#attach(source, this.#at);
-      this.waiting = this.playing; // Its audio was lost, and is being made again.
+      // Its audio was lost. Make it again, from the same paragraph.
+      this.#want = blockOf(track, this.#at) ? { block: blockOf(track, this.#at)!.block, eye: false } : null;
+      this.waiting = this.playing;
+      if (this.playing) this.#prepare();
       this.onchange();
     } catch (error) {
       if (turn === this.#turn) this.#halt(error instanceof Error ? error.message : 'This chapter could not be opened.');
@@ -323,7 +420,8 @@ export class Player {
     if (!this.#settling) return;
     const { audio } = this.setup;
     this.#applyRate();
-    if (this.#at > 0) audio.currentTime = Math.min(this.#at, Math.max(0, this.#source!.seconds - 0.05));
+    const { offset, seconds } = this.#source!;
+    if (this.#at > offset) audio.currentTime = Math.min(this.#at - offset, Math.max(0, seconds - 0.05));
     this.#settling = false;
     this.onchange();
   }
@@ -345,7 +443,7 @@ export class Player {
 
   #tick(): void {
     if (this.#settling) return;
-    this.#at = this.setup.audio.currentTime;
+    this.#at = this.#source!.offset + this.setup.audio.currentTime;
     if (this.playing && Date.now() - this.#savedAt >= SAVE_EVERY_MS) this.#save();
     this.#checkSleep();
     this.#plan();
@@ -372,12 +470,12 @@ export class Player {
       if (track.state === 'done' || left < 10) this.#prepareSpare(this.chapter, track);
       const spare = this.#spare;
       if (spare?.done && spare.chapter === this.chapter && this.playing && source.ends.some((end) => now > end - PAUSE && now < end - 0.1)) {
-        return this.#attach(spare, now);
+        return this.#attach(spare, source.offset + now);
       }
     } else if (source.done && left < 90) {
       const next = nextIncluded(this.book, this.chapter);
       const following = next < 0 ? undefined : this.setup.track(this.book, next);
-      if (following?.pieces) this.#prepareSpare(next, following);
+      if (following?.pieces && !following.start) this.#prepareSpare(next, following);
     }
     if (this.playing && left < 1.5 * this.rate && this.#spare && this.sleep !== 'chapter') {
       clearTimeout(this.#early);
@@ -414,11 +512,11 @@ export class Player {
       const useful = spare && (source.done ? spare.chapter !== this.chapter : spare.chapter === this.chapter);
       if (!this.playing || !useful || left > 0.45) return;
     }
-    this.#at = source.seconds;
+    this.#at = source.offset + source.seconds;
     const { track } = this;
     if (!source.done && !(track?.state === 'done' && track.seconds <= source.seconds + 0.05)) {
       // Caught up with a chapter that is still being made.
-      if (spare?.chapter === this.chapter && spare.seconds > source.seconds) return this.#attach(spare, source.seconds);
+      if (spare?.chapter === this.chapter && spare.seconds > source.seconds) return this.#attach(spare, source.offset + source.seconds);
       return void this.#load();
     }
     this.#next();
@@ -445,6 +543,8 @@ export class Player {
     }
     this.chapter = next;
     this.#at = 0;
+    this.#want = null;
+    this.#aim();
     if (spare?.chapter === next) this.#attach(spare, 0);
     else {
       // Let go of the old chapter without pausing it, so iOS still counts the app as playing.
@@ -456,7 +556,7 @@ export class Player {
     this.#save();
     this.setup.finished?.(book, heard);
     if (stop) this.message = 'The sleep timer stopped the book at the end of the chapter.';
-    else this.setup.prepare(book, next);
+    else this.#prepare();
     this.onchange();
   }
 }

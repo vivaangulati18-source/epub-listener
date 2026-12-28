@@ -1,6 +1,7 @@
 /** Works through a queue of chapters, turning each into audio. */
 import { CheckedEncoder } from '../audio/encoder';
 import { type Book, openBook } from '../books/shelf';
+import { timeOf } from '../books/marks';
 import { FullError } from '../lib/store';
 import { LostAudio, type Track, type Voices, finishTrack, listTracks, removeTrack, saveEmpty, savePiece } from '../books/tracks';
 import { isDownloaded } from '../engine/download';
@@ -19,6 +20,8 @@ export interface Job {
   chapter: number;
   /** The listener is at this chapter or the one before it, so it is made even if the audio limit is reached. */
   needed?: boolean;
+  /** Begin with this paragraph, leaving out what comes before, unless there is already audio for it. */
+  start?: number;
 }
 
 export interface Work extends Job {
@@ -62,24 +65,27 @@ export class Preparer {
     return [this.work, ...this.queue].some((j) => j?.book.id === bookId && j.chapter === chapter);
   }
 
-  add(book: Book, chapters: number[], needed = false): void {
+  add(book: Book, chapters: number[], needed = false, start?: number): void {
     this.problem = null;
     for (const chapter of chapters) {
       const queued = this.queue.find((j) => j.book.id === book.id && j.chapter === chapter);
-      if (queued) queued.needed ||= needed;
-      else if (!this.has(book.id, chapter)) this.queue.push({ book, chapter, needed });
+      if (queued) {
+        queued.needed ||= needed;
+        queued.start ??= start;
+      } else if (!this.has(book.id, chapter)) this.queue.push({ book, chapter, needed, start });
     }
     if (!this.#stop && this.queue.length) void this.#run();
     this.onchange();
   }
 
   /** Make this chapter before anything else: someone is waiting to hear it. */
-  urgent(book: Book, chapter: number): void {
+  urgent(book: Book, chapter: number, start?: number): void {
     const { work } = this;
-    if (work?.book.id === book.id && work.chapter === chapter) return;
+    const same = work?.book.id === book.id && work.chapter === chapter;
+    if (same && (start === undefined || work.start === start)) return;
     this.queue = this.queue.filter((j) => j.book.id !== book.id || j.chapter !== chapter);
-    if (work) this.queue.unshift({ book: work.book, chapter: work.chapter, needed: work.needed });
-    this.queue.unshift({ book, chapter, needed: true });
+    if (work && !same) this.queue.unshift({ book: work.book, chapter: work.chapter, needed: work.needed, start: work.start });
+    this.queue.unshift({ book, chapter, needed: true, start });
     this.problem = null;
     if (this.#stop) this.#yield?.abort(new DOMException('Something more urgent', 'AbortError'));
     else void this.#run();
@@ -153,13 +159,15 @@ export class Preparer {
   }
 
   async #prepare(work: Work, signal: AbortSignal): Promise<void> {
-    const { book, chapter } = work;
+    const { book, chapter, start } = work;
     const started = performance.now();
     const blocks = await (await openBook(book)).text(book.chapters[chapter]);
     const words = loadWords();
     const plan = (voices: Voices) => planChapter(blocks, { twoVoices: !!voices.dialogue, words });
 
-    const saved = (await listTracks(book.id)).find((t) => t.chapter === chapter);
+    let saved = (await listTracks(book.id)).find((t) => t.chapter === chapter);
+    signal.throwIfAborted();
+    if (saved && start !== undefined && (saved.start ?? 0) !== start && timeOf(saved, start) === undefined) saved = undefined;
     if (saved?.state === 'done') return;
     // A half-made chapter keeps the voices it began with. If its words have changed, it has to start again.
     let voices = saved?.voices ?? currentVoices();
@@ -173,6 +181,13 @@ export class Preparer {
         chapter, state: 'part', plan: fingerprint(units), voices, codec: 'aac', rate: 0,
         units: units.length, next: 0, pieces: 0, seconds: 0, bytes: 0, spent: 0, firstSound: 0, doubts: 0,
       };
+      if (start && units.length) {
+        const wanted = units.findIndex((u) => u.block >= start);
+        const next = wanted < 0 ? units.findIndex((u) => u.block === units[units.length - 1].block) : wanted;
+        const letters = (list: typeof units) => list.reduce((sum, u) => sum + u.text.length, 0);
+        const skip = letters(units.slice(0, next)) / letters(units);
+        if (next) Object.assign(track, { start, next, skip, offset: (skip * book.chapters[chapter].words) / 3 });
+      }
     }
     const update = (change: Partial<Work>) => {
       Object.assign(work, change);

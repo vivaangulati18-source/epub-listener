@@ -12,10 +12,13 @@ export interface Held {
 export const likelyBytes = (words: number): number => (words / 3) * 6200;
 
 const total = (held: Held[]): number => held.reduce((sum, h) => sum + h.track.bytes, 0);
-/** Heard already: before the listener's place, or the last chapter of a finished book. */
+/**
+ * Heard already: before the listener's place, or the last chapter of a finished book. After reading ahead
+ * by eye nothing counts, because the audio in between was never heard.
+ */
 export const isPast = ({ book, track }: Held): boolean => {
   const { place } = book;
-  return !!place && (track.chapter < place.chapter || track.chapter === place.chapter && place.fraction >= 1);
+  return !!place && !place.eye && (track.chapter < place.chapter || track.chapter === place.chapter && place.fraction >= 1);
 };
 
 export interface Room {

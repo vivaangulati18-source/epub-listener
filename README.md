@@ -116,12 +116,17 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 
 ## Reading
 
-- A chapter's text can be read as well as heard. The app remembers the paragraph, separately from the listening place.
+- A chapter's text can be read as well as heard. There is one place for both: Play starts
+  from the paragraph last read, and the text opens at the paragraph last heard.
+- While a chapter plays, its text follows the voice and brightens the paragraph being spoken. Scrolling by hand stops that.
+- Without audio for that paragraph, audio is made from there on. The part before it is made only when asked for.
+- Audio made before this was added has no paragraph times, so in those chapters the place is estimated.
 
 ## Storage
 
 - Everything is kept in IndexedDB, which can save a chapter's piece and its record in one step, so a crash never leaves half
   of one. The voice is in the browser's cache; places and settings are in localStorage, which saves at once.
+- Reading ahead never makes audio count as heard.
 - A chapter's audio is deleted when it has been heard to the end. This can be turned off under Storage.
 - Audio is limited to 300 MB unless changed. At the limit, chapters behind the listener make room. Those still
   ahead are never deleted without asking; the app stops preparing extra chapters and says so. Play still works.

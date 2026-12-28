@@ -25,6 +25,13 @@ export interface Track {
   next: number;
   /** How much of the text that is, from 0 to 1. */
   share?: number;
+  /** The paragraph its audio starts from, when that is not the first. */
+  start?: number;
+  /** How much of the chapter comes before that: as a share of the text, and roughly in seconds. */
+  skip?: number;
+  offset?: number;
+  /** When each paragraph starts, in seconds from the start of the audio. Missing in older audio. */
+  marks?: [block: number, seconds: number][];
   pieces: number;
   seconds: number;
   bytes: number;

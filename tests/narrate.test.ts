@@ -51,7 +51,7 @@ describe('finishing a piece', () => {
 });
 
 describe('narrating a chapter', () => {
-  const units: Unit[] = Array.from({ length: 40 }, (_, i) => ({ text: `u${i}`, dialogue: false, pause: i % 4 === 3 ? 'paragraph' : 'sentence' }));
+  const units: Unit[] = Array.from({ length: 40 }, (_, i) => ({ text: `u${i}`, block: Math.floor(i / 4), dialogue: false, pause: i % 4 === 3 ? 'paragraph' : 'sentence' }));
   const blank = (): Track => ({
     chapter: 0, state: 'part', plan: 'x', voices: { narrator: PLAIN, dialogue: null }, codec: 'aac', rate: RATE,
     units: units.length, next: 0, pieces: 0, seconds: 0, bytes: 0, spent: 0, firstSound: 0, doubts: 0,
