@@ -353,7 +353,7 @@ function render(): void {
   updateHero();
   app.replaceChildren(
     backLink('your books', './'), h('header', { className: 'unseen' }, h('h1', {}, 'Voices')),
-    h('div', { className: 'hero' }, orb, heroName, heroAbout),
+    h('div', { className: 'hero' }, h('div', { className: 'ring' }, orb), heroName, heroAbout),
     voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
   for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });

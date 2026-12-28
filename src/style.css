@@ -1,20 +1,22 @@
 :root {
   color-scheme: dark;
   /* Mahogany, copper and cream. */
-  --bg: #28100b;
-  --glow: #5c2316;
-  --card: rgb(255 214 196 / 0.075);
+  --bg: #170a07;
+    --card: linear-gradient(158deg, rgb(255 226 212 / 0.13), rgb(255 226 212 / 0.05) 42%, rgb(255 226 212 / 0.075)), rgb(23 10 7 / 0.42);
   --ink: #fbefe8;
   --quiet: #cfb0a3;
   --line: rgb(255 214 196 / 0.13);
   --fill: rgb(255 214 196 / 0.11);
   --track: rgb(255 214 196 / 0.22);
-  --glass: rgb(66 29 21 / 0.72);
+  --glass: rgb(34 15 11 / 0.62);
   --edge: rgb(255 220 205 / 0.18);
   --accent: #f2b08a;
   --on-accent: #2b110b;
   --good: var(--accent);
   --bad: #ff9b8c;
+  --rim: inset 0 1px 0 rgb(255 232 220 / 0.3), inset 0 0 0 0.5px rgb(255 226 212 / 0.16), 0 18px 44px rgb(0 0 0 / 0.32);
+  /* Polished: a soft reflection over the grain. */
+  --wood: linear-gradient(rgb(255 236 224 / 0.26), rgb(255 236 224 / 0.05) 46%, rgb(0 0 0 / 0.16) 50%, rgb(0 0 0 / 0.42)), url('/wood.webp') center / 640px auto;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   font: 17px/1.47 -apple-system, system-ui, sans-serif;
   letter-spacing: -0.011em;
@@ -30,7 +32,9 @@ body {
   color: var(--ink);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-body::before { content: ''; position: fixed; inset: -80px 0 auto; height: 75vh; z-index: -2; background: radial-gradient(120% 100% at 50% 0, var(--glow), transparent); pointer-events: none; }
+/* The dashboard: a band of trim behind the top of every screen, under glass. */
+body::before { content: ''; position: fixed; inset: -80px 0 auto; height: calc(80px + 52vh); z-index: -2; background: linear-gradient(rgb(23 10 7 / 0.35), rgb(23 10 7 / 0.5) 45%, var(--bg)), url('/wood.webp') center top / cover; pointer-events: none; }
+body::after { content: ''; position: fixed; inset: -80px 0 auto; height: calc(80px + 34vh); z-index: -2; background: linear-gradient(112deg, transparent 30%, rgb(255 236 224 / 0.12) 44%, rgb(255 236 224 / 0.03) 54%, transparent 55%); mask-image: linear-gradient(#000 40%, transparent); -webkit-mask-image: linear-gradient(#000 40%, transparent); pointer-events: none; }
 main { max-width: 40rem; margin: 0 auto; padding: 0.75rem 1rem 9rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 main.enter > :not(.back, .backdrop) { animation: enter 0.4s var(--ease) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
@@ -49,8 +53,8 @@ a { color: var(--accent); }
 footer { padding: 0 0.25rem; display: grid; gap: 0.5rem; }
 footer a, header a { display: inline-block; padding: 0.6rem 0; }
 
-section { background: var(--card); border-radius: 24px; padding: 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }
-.notice { box-shadow: inset 4px 0 0 var(--bad); overflow: hidden; }
+section { background: var(--card); box-shadow: var(--rim); border-radius: 24px; padding: 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }
+.notice { box-shadow: inset 4px 0 0 var(--bad), var(--rim); overflow: hidden; }
 .notice.fine { box-shadow: inset 4px 0 0 var(--accent); }
 .callout { background: var(--fill); border-radius: 16px; padding: 1rem; margin: 1rem 0; }
 .callout button { width: 100%; }
@@ -70,7 +74,7 @@ button, .button {
 }
 .button { display: grid; place-items: center; text-decoration: none; }
 button:active, .button:active, .book:active { transform: scale(0.97); opacity: 0.75; }
-button.primary { background: var(--ink); color: var(--bg); }
+button.primary { background: linear-gradient(#fffaf6, #f3dccd); color: var(--bg); box-shadow: inset 0 1px 0 #fff, 0 8px 24px rgb(0 0 0 / 0.3); }
 button.danger { color: var(--bad); }
 button.play { min-width: 6rem; flex: none; }
 button:disabled { opacity: 0.4; }
@@ -78,7 +82,7 @@ button:disabled { opacity: 0.4; }
 .round, .back {
   width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--ink);
   background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8);
-  box-shadow: inset 0 0 0 0.5px var(--edge), 0 4px 16px rgb(0 0 0 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 232 220 / 0.4), inset 0 0 0 0.5px var(--edge), 0 6px 20px rgb(0 0 0 / 0.3);
 }
 .round svg, .back svg { width: 24px; height: 24px; }
 .back { position: sticky; top: calc(env(safe-area-inset-top) + 0.5rem); z-index: 3; }
@@ -115,7 +119,7 @@ input[type='checkbox'] { appearance: none; -webkit-appearance: none; margin: 0; 
 .switch { display: grid; grid-template-columns: 1fr auto; gap: 1rem; align-items: center; min-height: 48px; font-weight: 500; }
 .switch input { width: 58px; height: 32px; border-radius: 16px; background: var(--track); display: grid; padding: 2px; }
 .switch input::before { content: ''; width: 34px; height: 28px; border-radius: 14px; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); transition: transform 0.3s var(--ease); }
-.switch input:checked { background: #c8683f; }
+.switch input:checked { background: var(--wood); box-shadow: inset 0 0 0 0.5px var(--edge); }
 .switch input:checked::before { transform: translateX(20px); }
 .tick { display: grid; place-items: center start; }
 .tick input { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--quiet); }
@@ -132,7 +136,7 @@ details > * + * { margin-bottom: 0.6rem; }
 audio { width: 100%; }
 
 /* Rows that lead to another screen */
-.menu { display: grid; background: var(--card); border-radius: 24px; padding: 0 1.25rem; }
+.menu { display: grid; background: var(--card); box-shadow: var(--rim); border-radius: 24px; padding: 0 1.25rem; }
 section .menu { padding: 0; margin-bottom: -0.6rem; }
 .menu a { display: flex; align-items: center; justify-content: space-between; min-height: 54px; color: inherit; text-decoration: none; }
 .menu a + a, section .menu a { border-top: 0.5px solid var(--line); }
@@ -183,16 +187,16 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
 .links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .links a { min-height: 44px; display: inline-grid; align-items: center; }
 .words { display: grid; gap: 0.75rem; }
-.words li { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; padding: 1.25rem; border-radius: 24px; background: var(--card); }
+.words li { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; padding: 1.25rem; border-radius: 24px; background: var(--card); box-shadow: var(--rim); }
 .words span { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
 /* Player */
-.now { --quiet: rgb(255 240 232 / 0.76); --card: rgb(255 226 212 / 0.1); --fill: rgb(255 226 212 / 0.14); --track: rgb(255 226 212 / 0.2); --glass: rgb(255 226 212 / 0.14); }
-.backdrop { position: fixed; inset: -80px; z-index: -1; overflow: hidden; background: linear-gradient(#5a2417, #28100b); pointer-events: none; }
+.now { --quiet: rgb(255 240 232 / 0.76); --fill: rgb(255 226 212 / 0.14); --track: rgb(255 226 212 / 0.2); --glass: rgb(255 226 212 / 0.14); }
+.backdrop { position: fixed; inset: -80px; z-index: -1; overflow: hidden; background: linear-gradient(rgb(23 10 7 / 0.1), rgb(23 10 7 / 0.5)), url('/wood.webp') center / cover; pointer-events: none; }
 .backdrop img { width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.5) brightness(0.38); }
 .backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(58 20 13 / 0.35), rgb(34 13 9 / 0.75)); }
 .center { text-align: center; }
-.deck { background: none; padding: 0 0.5rem; gap: 1.1rem; margin-top: -3.75rem; }
+.deck { background: none; box-shadow: none; padding: 0 0.5rem; gap: 1.1rem; margin-top: -3.75rem; }
 .art { display: grid; place-items: center; }
 .art .cover { height: min(42svh, 390px); max-width: 82%; border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.45); transition: transform 0.5s var(--ease); }
 .deck.paused .cover { transform: scale(0.86); }
@@ -202,7 +206,7 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
 .deck input[type='range']::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--ink) var(--done, 0%), rgb(255 226 212 / 0.42) var(--done, 0%) var(--ready, 0%), var(--track) var(--ready, 0%)); }
 .deck input[type='range']::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -5px; }
 .times { display: flex; justify-content: space-between; color: var(--quiet); font-variant-numeric: tabular-nums; font-size: 0.8rem; margin-top: -0.5rem; }
-.controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+.controls { background: linear-gradient(rgb(23 10 7 / 0.36), rgb(23 10 7 / 0.36)), var(--wood); border-radius: 52px; padding: 0.35rem 0.5rem; box-shadow: inset 0 1px 0 rgb(255 232 220 / 0.4), inset 0 0 0 0.5px var(--edge), 0 18px 44px rgb(0 0 0 / 0.4); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
 .controls button { background: none; color: #fff; border-radius: 50%; padding: 0; display: grid; place-items: center; }
 .controls .play { width: 88px; min-width: 0; height: 88px; }
 .controls .play svg { width: 58px; height: 58px; }
@@ -222,15 +226,17 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
 .mini, .player, .compare {
   position: fixed; inset: auto calc(0.75rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom) * 0.6) calc(0.75rem + env(safe-area-inset-left)); z-index: 4;
   max-width: 38.5rem; margin: 0 auto; background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8);
-  box-shadow: inset 0 0 0 0.5px var(--edge), 0 10px 36px rgb(0 0 0 / 0.2);
+  box-shadow: inset 0 1px 0 rgb(255 232 220 / 0.35), inset 0 0 0 0.5px var(--edge), 0 14px 40px rgb(0 0 0 / 0.5);
 }
+/* Wood under the glass of the two bars that are always in reach. */
+.mini, .compare { background: linear-gradient(rgb(23 10 7 / 0.5), rgb(23 10 7 / 0.5)), var(--wood); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .player { display: grid; gap: 0.5rem; padding: 0.875rem; border-radius: 28px; }
 .mini { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.4rem 0.4rem 0.4rem 0.75rem; border-radius: 34px; }
 .mini a { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.75rem; align-items: center; color: inherit; text-decoration: none; min-height: 52px; }
 .mini a > span { display: grid; }
 .mini strong, .mini small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
 .mini strong { font-weight: 600; font-size: 0.95rem; }
-.mini small { color: var(--quiet); font-size: 0.8rem; }
+.mini small { color: #ecd5ca; font-size: 0.8rem; }
 .thumb .cover { width: 32px; height: 44px; border-radius: 6px; box-shadow: none; }
 .thumb .blank { font-size: 0; }
 .mini .small-play { width: 52px; height: 52px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: none; color: var(--ink); }
@@ -248,6 +254,9 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
   background: linear-gradient(115deg, var(--b), var(--b) calc(var(--mix) - 30%), var(--d) calc(var(--mix) + 30%));
   box-shadow: 0 24px 70px color-mix(in srgb, var(--b) 60%, transparent), inset 0 0 0 0.5px rgb(255 255 255 / 0.25); transition: transform 0.6s var(--ease);
 }
+/* A polished rim of wood around the orb, and a reflection on it. */
+.ring { position: relative; padding: 13px; border-radius: 50%; background: var(--wood); box-shadow: inset 0 1px 0 rgb(255 236 224 / 0.5), 0 24px 60px rgb(0 0 0 / 0.5); }
+.ring::after { content: ''; position: absolute; inset: 14px 44px 55%; border-radius: 50%; background: linear-gradient(rgb(255 255 255 / 0.4), transparent); pointer-events: none; }
 .orb::before, .orb::after { content: ''; position: absolute; border-radius: 50%; filter: blur(22px); animation: drift 16s linear infinite; animation-play-state: paused; }
 .orb::before { inset: -12% 32% 30% -12%; background: var(--a); transform-origin: 75% 78%; }
 .orb::after { inset: 36% -8% -10% 36%; background: var(--c); transform-origin: 22% 22%; opacity: 0.85; }
