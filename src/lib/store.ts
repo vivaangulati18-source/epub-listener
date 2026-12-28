@@ -32,13 +32,13 @@ function open(): Promise<IDBDatabase> {
   return opening;
 }
 
-async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
   const attempt = async () => {
     const db = await open();
     return new Promise<T>((resolve, reject) => {
       const tx = db.transaction(table, mode);
       const request = work(tx.objectStore(table));
-      tx.oncomplete = () => resolve(request.result);
+      tx.oncomplete = () => resolve((request ? request.result : undefined) as T);
       tx.onabort = () => reject(tx.error ?? new Error('Saving was interrupted.'));
     });
   };
@@ -58,8 +58,14 @@ async function run<T>(table: Table, mode: IDBTransactionMode, work: (s: IDBObjec
 
 export const store = {
   get: <T>(table: Table, key: string) => run<T | undefined>(table, 'readonly', (s) => s.get(key)),
-  all: <T>(table: Table) => run<T[]>(table, 'readonly', (s) => s.getAll()),
+  all: <T>(table: Table, range?: IDBKeyRange) => run<T[]>(table, 'readonly', (s) => s.getAll(range)),
   set: (table: Table, key: string, value: unknown) => run(table, 'readwrite', (s) => s.put(value, key)),
   delete: (table: Table, key: string | IDBKeyRange) => run(table, 'readwrite', (s) => s.delete(key)),
+  /** Several changes at once: either all of them happen or none do. */
+  write: (table: Table, puts: [key: string, value: unknown][], deletes: (string | IDBKeyRange)[] = []) =>
+    run<void>(table, 'readwrite', (s) => {
+      for (const key of deletes) s.delete(key);
+      for (const [key, value] of puts) s.put(value, key);
+    }),
   clear: (table: Table) => run(table, 'readwrite', (s) => s.clear()),
 };

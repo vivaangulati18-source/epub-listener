@@ -112,6 +112,10 @@ describe('saved voices', () => {
   it('moves an untouched older library to the chosen narrator, but leaves a changed one alone', () => {
     const old = { voices: [{ id: 'vincent', name: 'Vincent', settings: PLAIN }], narrator: 'vincent', dialogue: null };
     expect(parseLibrary(JSON.stringify(old))).toEqual(starter());
+    const second = { ...starter(), dialogue: null };
+    expect(parseLibrary(JSON.stringify(second))).toEqual(starter());
+    // Saved by this version, so “the narrator reads everything” was the user's own choice.
+    expect(parseLibrary(JSON.stringify({ ...second, version: 3 }))).toEqual(second);
     const changed = { ...old, dialogue: 'vincent' };
     expect(parseLibrary(JSON.stringify(changed))).toEqual(changed);
   });

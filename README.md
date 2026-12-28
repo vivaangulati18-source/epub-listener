@@ -3,8 +3,8 @@
 A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
 the phone itself: no account, no API key, no server, and books never leave the device.
 
-**Status: phase 3 of 6.** You can shape a narrator, add EPUB books and see what will be read. It cannot turn
-them into audio yet.
+**Status: phase 4 of 6.** You can shape a narrator, add EPUB books and turn chapters into audio. The real
+player comes next; for now each finished chapter has a simple one.
 
 ## Set up on a Chromebook
 
@@ -67,6 +67,9 @@ one do not appear in the other, so do the voice test in one place from start to 
 | Kitten, Kokoro and Supertonic, through ONNX Runtime | `src/engine/onnx.ts`, `onnx.worker.ts` |
 | The library (the main page) | `src/library.ts`, `src/books/shelf.ts` |
 | Opening EPUBs: zip, chapters, clean text | `src/epub/` |
+| Preparing text: numbers, names, dialogue, pauses | `src/speech/speakable.ts`, `dialogue.ts`, `plan.ts` |
+| Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
+| Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
 | The voice studio (`studio.html`) | `src/studio.ts` |
 | Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
 | Pauses and tone, applied while audio is made | `src/voice/pauses.ts`, `tone.ts` |
@@ -88,6 +91,19 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - Unticked at first, but available: cover, title, copyright, contents, notes and index pages.
 - DRM-protected books are recognised and refused. The app does not remove DRM.
 - The tests build their own small EPUBs. No books are kept in this repository.
+
+## Audio
+
+- Chapters are spoken sentence by sentence and saved in pieces of up to about 40 seconds. If the app is closed,
+  it carries on from the last saved piece. A finished chapter becomes a single .m4a file.
+- Sound is mono AAC at about 48 kbps, roughly 22 MB an hour, made by the encoder built into iOS. The first piece is
+  played back silently and compared with the original. If AAC fails that check, Opus is tried; if both fail,
+  the app says so.
+- Text in quotation marks is read by the dialogue voice, except short quoted phrases and titles. Choose
+  "Same as the narrator" on a book's page for one voice.
+- Voices are matched in volume, and the silence between pieces is set by the app, not left to the voice model.
+- **The app must stay open with the screen on while it prepares chapters.** iOS pauses web apps in the background.
+- Names the voice gets wrong can be respelled under Pronunciations.
 
 ## The chosen voice
 

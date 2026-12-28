@@ -27,15 +27,24 @@ export function splitSentences(text: string): string[] {
   return sentences;
 }
 
-/** Cut an over-long sentence at the latest comma-like pause that fits, else at a space. */
+/** Cut an over-long sentence into even parts at comma-like pauses, else at spaces. */
 export function wrapSentence(sentence: string, max: number): string[] {
   const parts: string[] = [];
   let rest = sentence;
   while (rest.length > max) {
-    const head = rest.slice(0, max + 1);
-    const pause = Math.max(...[', ', '; ', ': ', '— ', ' – '].map((p) => head.lastIndexOf(p) + (head.includes(p) ? p.length - 1 : 0)));
-    const space = head.lastIndexOf(' ');
-    const cut = pause > max * 0.4 ? pause : space > 0 ? space : max;
+    const count = Math.ceil(rest.length / max);
+    const ideal = rest.length / count;
+    // Cutting any earlier than this would need one more part.
+    const least = Math.max(1, rest.length - (count - 1) * max);
+    const nearest = (pattern: RegExp, from: number): number => {
+      let best = 0;
+      for (const match of rest.slice(0, max + 1).matchAll(pattern)) {
+        const at = match.index + match[0].length - 1;
+        if (at >= from && at <= max && Math.abs(at - ideal) < Math.abs(best - ideal)) best = at;
+      }
+      return best;
+    };
+    const cut = nearest(/[;:—] ?|, /g, least) || nearest(/[;:—,] /g, max * 0.3) || nearest(/ /g, least) || nearest(/ /g, 1) || max;
     parts.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }

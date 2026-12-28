@@ -1,5 +1,8 @@
 import './style.css';
 import {
+  audioBytes, bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, megabytes, preparer, reason, setLive, wordsScreen,
+} from './audio-ui';
+import {
   type Book, bytesUsed, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
 import { setUpServiceWorker } from './ui/service-worker';
@@ -13,7 +16,8 @@ let busy: { name: string; count: string; stage: string; fraction: number } | nul
 let notices: { title: string; text: string; bad: boolean }[] = [];
 const covers = new Map<string, string>();
 
-const megabytes = (bytes: number): string => (bytes < 950_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
+/** Everything a book takes up: its file, its cover and its audio. */
+const sizeOf = (book: Book): string => megabytes(bytesUsed(book) + audioBytes(book));
 function duration(minutes: number): string {
   if (minutes < 1) return 'under a minute';
   const total = Math.round(minutes);
@@ -30,7 +34,6 @@ const progressText = (book: Book): string => {
   const done = Math.round(progress(book) * 100);
   return done === 0 ? 'Not started' : done >= 100 ? 'Finished' : `${done}% heard`;
 };
-const reason = (error: unknown): string => (error instanceof Error && error.message ? error.message : 'Something unexpected went wrong.');
 
 // ---------------------------------------------------------------- adding books
 
@@ -55,6 +58,7 @@ async function add(files: File[]): Promise<void> {
         bar.value = fraction;
       });
       books = [book, ...books];
+      await loadTracks(book);
       await loadCover(book);
       const skipped = book.chapters.filter((c) => !c.include).length;
       notices.push({
@@ -85,7 +89,7 @@ function cover(book: Book): HTMLElement {
 const header = (title: string, ...rest: Child[]) => h('header', {}, h('h1', { tabIndex: -1 }, title), ...rest);
 
 function shelfScreen(): Child[] {
-  const total = books.reduce((sum, b) => sum + bytesUsed(b), 0);
+  const total = books.reduce((sum, b) => sum + bytesUsed(b) + audioBytes(b), 0);
   return [
     header('Your books'),
     ...notices.map((n) => h('section', { className: n.bad ? 'notice' : 'notice fine', role: 'status' }, h('h2', {}, n.title), h('p', {}, n.text))),
@@ -100,12 +104,12 @@ function shelfScreen(): Child[] {
         h('h2', {}, book.title),
         !!book.author && h('p', {}, book.author),
         h('p', { className: 'quiet' }, `${progressText(book)} · ${listening(wordsIn(book))}`),
-        h('p', { className: 'quiet' }, `${megabytes(bytesUsed(book))} on this phone`),
+        h('p', { className: 'quiet' }, `${sizeOf(book)} on this phone`),
         progress(book) > 0 && h('progress', { max: 1, value: progress(book), 'aria-hidden': 'true' })))))),
     h('footer', {},
       books.length > 0 && h('p', { className: 'quiet' }, `${count(books.length, 'book')}, ${megabytes(total)} in all`),
-      h('a', { href: 'studio.html' }, 'Voice studio'),
-      h('p', { className: 'quiet' }, `Phase 3: import and library. Version ${__BUILD__}`)),
+      h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations')),
+      h('p', { className: 'quiet' }, `Phase 4: audio. Version ${__BUILD__}`)),
   ];
 }
 
@@ -117,21 +121,36 @@ function bookScreen(book: Book): Child[] {
   };
   update();
   const problem = h('p', { className: 'bad', role: 'alert' });
+  const audio = bookAudio(book);
+  const size = h('p', { className: 'quiet' });
+  const statuses = book.chapters.map(() => h('small', { className: 'ready' }));
+  const refresh = () => {
+    audio.update();
+    size.textContent = `${sizeOf(book)} on this phone`;
+    statuses.forEach((el, i) => {
+      const status = chapterStatus(book, i) ?? '';
+      if (el.textContent !== status) el.textContent = status;
+    });
+  };
+  refresh();
+  setLive(refresh);
   const foreign = book.language && !['en', 'eng', 'und', 'mul'].includes(book.language);
   return [
     h('a', { className: 'back', href: '#' }, '‹ Your books'),
     h('section', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author),
-        h('p', { className: 'quiet' }, progressText(book)), h('p', { className: 'quiet' }, `${megabytes(bytesUsed(book))} on this phone`))),
+        h('p', { className: 'quiet' }, progressText(book)), size)),
     foreign && h('section', { className: 'notice' }, h('h2', {}, 'This book may not be in English'),
       h('p', {}, `It says its language is ${languageName(book.language)}. The voice only speaks English, so it will not sound right.`)),
+    audio.node,
     card('Chapters', summary,
       h('p', { className: 'quiet' }, 'Tick what you want read. Tap a title to see exactly what the voice will say.'), problem,
       h('ul', { className: 'chapters' }, ...book.chapters.map((c, i) => {
         const tick = h('input', { type: 'checkbox', checked: c.include, 'aria-label': `Read ${c.title}`, onchange: async () => {
           c.include = tick.checked;
           update();
+          refresh();
           try {
             await saveBook(book);
             problem.textContent = '';
@@ -140,7 +159,7 @@ function bookScreen(book: Book): Child[] {
           }
         } });
         return h('li', {}, h('label', { className: 'tick' }, tick), h('a', { href: `#book/${book.id}/${i}` },
-          h('span', {}, c.title), h('small', {}, c.skip ? `${c.skip} · ${listening(c.words)}` : listening(c.words))));
+          h('span', {}, c.title), h('small', {}, c.skip ? `${c.skip} · ${listening(c.words)}` : listening(c.words)), statuses[i]));
       }))),
     h('button', { className: 'danger', onclick: () => void remove(book) }, 'Delete this book'),
   ];
@@ -157,12 +176,15 @@ function languageName(code: string): string {
 async function remove(book: Book): Promise<void> {
   if (!confirm(`Delete “${book.title}” from this app? Your original file is not touched.`)) return;
   try {
+    if (preparer.work?.book.id === book.id) await preparer.stop();
+    const freed = sizeOf(book);
     await removeBook(book.id);
+    forgetTracks(book);
     books = books.filter((b) => b !== book);
     const url = covers.get(book.id);
     if (url) URL.revokeObjectURL(url);
     covers.delete(book.id);
-    notices = [{ bad: false, title: `Deleted “${book.title}”`, text: `${megabytes(bytesUsed(book))} freed.` }];
+    notices = [{ bad: false, title: `Deleted “${book.title}”`, text: `${freed} freed.` }];
   } catch (error) {
     notices = [{ bad: true, title: `Could not delete “${book.title}”`, text: reason(error) }];
   }
@@ -177,23 +199,38 @@ function chapterScreen(book: Book, index: number): Child[] {
       b.kind === 'break' ? h('p', { className: 'scene', 'aria-label': 'Scene break' }, '• • •') : h(b.kind === 'heading' ? 'h3' : 'p', {}, b.text))),
     (error) => text.replaceChildren(h('p', { className: 'bad' }, reason(error))),
   );
+  const audio = chapterAudio(book, index);
+  setLive(audio.update);
+  leave = audio.close;
   const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button' }, label);
   return [
     h('a', { className: 'back', href: `#book/${book.id}` }, `‹ ${book.title}`),
     header(chapter.title, h('p', {}, `${chapter.words.toLocaleString('en')} words, ${listening(chapter.words)}`)),
-    h('section', {}, text),
+    audio.node,
+    card('What the voice will read', text),
     h('div', { className: 'pair' }, step(index - 1, 'Previous') || h('span'), step(index + 1, 'Next')),
   ];
 }
 
 let shown: string | null = null;
+/** Tidies up after the screen being left. */
+let leave: () => void = () => {};
 const scrolls = new Map<string, number>();
+
+function goBack(event: Event): void {
+  if (shown === null || history.length < 2) return;
+  event.preventDefault();
+  history.back();
+}
 
 function render(): void {
   const hash = location.hash;
+  leave();
+  leave = () => {};
+  setLive(() => {});
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
   const book = books.find((b) => b.id === id);
-  const screen = book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
+  const screen = hash === '#words' ? [h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back'), ...wordsScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
   if (shown === hash) return;
   // Tell VoiceOver about the new screen, and go back to where the last visit left off.
@@ -214,7 +251,7 @@ async function begin(): Promise<void> {
   render();
   try {
     books = await listBooks();
-    await Promise.all(books.map(loadCover));
+    await Promise.all(books.flatMap((book) => [loadCover(book), loadTracks(book)]));
   } catch (error) {
     notices = [{ bad: true, title: 'Your library could not be opened', text: reason(error) }];
   }

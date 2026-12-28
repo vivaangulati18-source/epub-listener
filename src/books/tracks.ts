@@ -1,0 +1,77 @@
+/** The audio made for each chapter: pieces while it is being made, then a single file. */
+import { type Codec, type Frames, mp4File } from '../audio/mp4';
+import { store } from '../lib/store';
+import type { VoiceSettings } from '../voice/settings';
+
+export interface Voices {
+  narrator: VoiceSettings;
+  /** Null when the narrator reads the dialogue too. */
+  dialogue: VoiceSettings | null;
+}
+
+export interface Track {
+  chapter: number;
+  state: 'part' | 'done';
+  /** Which plan the audio belongs to; see `fingerprint`. */
+  plan: string;
+  voices: Voices;
+  codec: Codec;
+  rate: number;
+  /** How many things to say there are, and how many are safely saved. */
+  units: number;
+  next: number;
+  pieces: number;
+  seconds: number;
+  bytes: number;
+  /** Time spent making it, and how long the first sound took, in ms. */
+  spent: number;
+  firstSound: number;
+  /** Pieces where words may be missing. */
+  doubts: number;
+}
+
+const number = (n: number): string => String(n).padStart(6, '0');
+const trackKey = (book: string, chapter: number) => `${book}/track/${number(chapter)}`;
+const folder = (book: string, chapter: number) => `${book}/audio/${number(chapter)}`;
+const pieceKey = (book: string, chapter: number, piece: number) => `${folder(book, chapter)}/piece/${number(piece)}`;
+const fileKey = (book: string, chapter: number) => `${folder(book, chapter)}/file`;
+const within = (path: string) => IDBKeyRange.bound(`${path}/`, `${path}/\uffff`);
+
+export const listTracks = (book: string): Promise<Track[]> => store.all<Track>('files', within(`${book}/track`));
+
+/** Save a piece and the record of it together: after a crash there are always both, or neither. */
+export const savePiece = (book: string, track: Track, frames: Frames): Promise<void> =>
+  store.write('files', [[pieceKey(book, track.chapter, track.pieces - 1), frames], [trackKey(book, track.chapter), track]]);
+
+async function pieces(book: string, track: Track): Promise<Frames[]> {
+  const found: Frames[] = [];
+  for (let i = 0; i < track.pieces; i++) {
+    const frames = await store.get<Frames>('files', pieceKey(book, track.chapter, i));
+    if (!frames) throw new Error('Part of this chapter’s audio is missing. iOS may have cleared it. Delete the audio and make it again.');
+    found.push(frames);
+  }
+  return found;
+}
+
+/** Join the pieces into one file, check that it was saved, and only then let go of the pieces. */
+export async function finishTrack(book: string, track: Track): Promise<Track> {
+  const file = mp4File(await pieces(book, track), track.codec, track.rate);
+  await store.set('files', fileKey(book, track.chapter), file);
+  const saved = await store.get<Blob>('files', fileKey(book, track.chapter));
+  if (saved?.size !== file.size) throw new Error('The finished chapter was not saved properly.');
+  const done: Track = { ...track, state: 'done', bytes: file.size };
+  await store.write('files', [[trackKey(book, track.chapter), done]], [within(`${folder(book, track.chapter)}/piece`)]);
+  return done;
+}
+
+/** The finished file, or as much as has been made so far. */
+export async function audioOf(book: string, track: Track): Promise<Blob> {
+  if (track.state === 'part') return mp4File(await pieces(book, track), track.codec, track.rate);
+  const file = await store.get<Blob>('files', fileKey(book, track.chapter));
+  if (!file) throw new Error('The audio of this chapter is missing. iOS may have cleared it. Delete the audio and make it again.');
+  return file;
+}
+
+export const removeTrack = (book: string, chapter: number): Promise<void> =>
+  store.write('files', [], [trackKey(book, chapter), within(folder(book, chapter))]);
+

@@ -1,0 +1,170 @@
+/** Works through a queue of chapters, turning each into audio. */
+import { CheckedEncoder } from '../audio/encoder';
+import { type Book, openBook } from '../books/shelf';
+import { type Track, type Voices, finishTrack, listTracks, removeTrack, savePiece } from '../books/tracks';
+import { keepAwake } from '../ui/wake-lock';
+import { loadLibrary } from '../voice/library';
+import { PLAIN, sameSettings } from '../voice/settings';
+import { Finisher } from './finish';
+import { narrate } from './narrate';
+import { fingerprint, planChapter } from './plan';
+import { loadWords } from './words';
+import { Voicebox } from './voicebox';
+
+export interface Job {
+  book: Book;
+  chapter: number;
+}
+
+export interface Work extends Job {
+  stage: string;
+  /** How much of the chapter is spoken, from 0 to 1. */
+  fraction: number;
+  /** Seconds of audio made per second, or 0 when not known yet. */
+  speed: number;
+  /** Seconds until the chapter is ready, or null. */
+  left: number | null;
+}
+
+const KEEP_LOADED_MS = 60_000;
+
+/** The voices as chosen now. */
+export function currentVoices(): Voices {
+  const library = loadLibrary();
+  const find = (id: string | null) => library.voices.find((v) => v.id === id)?.settings ?? null;
+  const narrator = find(library.narrator) ?? PLAIN;
+  const dialogue = find(library.dialogue);
+  return { narrator, dialogue: dialogue && !sameSettings(dialogue, narrator) ? dialogue : null };
+}
+
+export class Preparer {
+  queue: Job[] = [];
+  work: Work | null = null;
+  /** Why it stopped, when that was not the user's doing. */
+  problem: string | null = null;
+  readonly voicebox = new Voicebox();
+  onchange: () => void = () => {};
+  /** Called whenever a chapter's saved audio changes. */
+  ontrack: (bookId: string, track: Track) => void = () => {};
+  #stop: AbortController | null = null;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+
+  has(bookId: string, chapter: number): boolean {
+    return [this.work, ...this.queue].some((j) => j?.book.id === bookId && j.chapter === chapter);
+  }
+
+  add(book: Book, chapters: number[]): void {
+    this.problem = null;
+    for (const chapter of chapters) if (!this.has(book.id, chapter)) this.queue.push({ book, chapter });
+    if (!this.#stop && this.queue.length) void this.#run();
+    this.onchange();
+  }
+
+  /** Stop at once. What is already saved is kept. */
+  async stop(): Promise<void> {
+    this.queue = [];
+    this.#stop?.abort(new DOMException('Stopped', 'AbortError'));
+    await this.#running;
+  }
+  #running: Promise<void> = Promise.resolve();
+
+  #run(): Promise<void> {
+    const stop = new AbortController();
+    this.#stop = stop;
+    clearTimeout(this.#idle);
+    keepAwake(true);
+    this.#running = (async () => {
+      try {
+        for (let job = this.queue.shift(); job; job = this.queue.shift()) {
+          this.work = { ...job, stage: 'Opening the chapter', fraction: 0, speed: 0, left: null };
+          this.onchange();
+          await this.#prepare(this.work, stop.signal);
+        }
+      } catch (error) {
+        this.queue = [];
+        if (!stop.signal.aborted) this.problem = error instanceof Error && error.message ? error.message : 'Something unexpected went wrong.';
+      } finally {
+        this.#stop = null;
+        this.work = null;
+        keepAwake(false);
+        this.#idle = setTimeout(() => this.voicebox.release(), KEEP_LOADED_MS);
+        this.onchange();
+      }
+    })();
+    return this.#running;
+  }
+
+  async #prepare(work: Work, signal: AbortSignal): Promise<void> {
+    const { book, chapter } = work;
+    const started = performance.now();
+    const blocks = await (await openBook(book)).text(book.chapters[chapter]);
+    const words = loadWords();
+    const plan = (voices: Voices) => planChapter(blocks, { twoVoices: !!voices.dialogue, words });
+
+    const saved = (await listTracks(book.id)).find((t) => t.chapter === chapter);
+    if (saved?.state === 'done') return;
+    // A half-made chapter keeps the voices it began with. If its words have changed, it has to start again.
+    let voices = saved?.voices ?? currentVoices();
+    let units = plan(voices);
+    let track = saved;
+    if (!track || track.plan !== fingerprint(units)) {
+      await removeTrack(book.id, chapter);
+      voices = currentVoices();
+      units = plan(voices);
+      track = {
+        chapter, state: 'part', plan: fingerprint(units), voices, codec: 'aac', rate: 0,
+        units: units.length, next: 0, pieces: 0, seconds: 0, bytes: 0, spent: 0, firstSound: 0, doubts: 0,
+      };
+    }
+    const update = (change: Partial<Work>) => {
+      Object.assign(work, change);
+      this.onchange();
+    };
+
+    if (track.next < units.length) {
+      await this.voicebox.ready(signal, (stage, fraction) => update({ stage: fraction === undefined ? stage : `${stage}: ${Math.round(fraction * 100)}%` }));
+      const { rate } = this.voicebox;
+      track.rate ||= rate;
+      if (track.rate !== rate) throw new Error('This chapter was begun with a different voice model. Delete its audio and make it again.');
+      const finisher = async (settings: typeof voices.narrator) => {
+        update({ stage: 'Tuning the volume' });
+        return new Finisher(rate, settings, await this.voicebox.level(settings, signal));
+      };
+      const narrator = await finisher(voices.narrator);
+      const dialogue = voices.dialogue ? await finisher(voices.dialogue) : narrator;
+
+      const letters = units.reduce<number[]>((sums, u) => [...sums, (sums[sums.length - 1] ?? 0) + u.text.length], []);
+      const total = letters[letters.length - 1];
+      const from = track.next ? letters[track.next - 1] : 0;
+      const start = performance.now();
+      let made = 0;
+      update({ stage: 'Reading aloud', fraction: from / total });
+      await narrate({
+        units, track, signal,
+        encoder: new CheckedEncoder(track.pieces ? track.codec : undefined),
+        speak: async (unit) => {
+          const inDialogue = unit.dialogue && voices.dialogue;
+          const { pcm, doubtful } = await this.voicebox.speak(unit.text, inDialogue ? voices.dialogue! : voices.narrator, signal);
+          const finished = (inDialogue ? dialogue : narrator).finish(pcm, unit.pause);
+          made += finished.length / rate;
+          return { pcm: finished, doubtful };
+        },
+        save: async (next, frames) => {
+          next.firstSound ||= performance.now() - started;
+          await savePiece(book.id, next, frames);
+          this.ontrack(book.id, { ...next });
+        },
+        onProgress: (spoken) => {
+          const passed = (performance.now() - start) / 1000;
+          const now = letters[spoken - 1];
+          update({ fraction: now / total, speed: made / passed, left: now > from ? (passed / (now - from)) * (total - now) : null });
+        },
+      });
+    }
+    signal.throwIfAborted();
+    if (units.length) {
+      update({ stage: 'Saving the chapter', fraction: 1, left: null });
+      this.ontrack(book.id, await finishTrack(book.id, track));
+    } else throw new Error(`There is nothing to read in “${book.chapters[chapter].title}”. Untick it, then try again.`);
+  }
+}

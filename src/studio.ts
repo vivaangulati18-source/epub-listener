@@ -1,4 +1,5 @@
 import './style.css';
+import { silentWav } from './lib/audio';
 import { deleteModelsExcept, leftoverModels } from './engine/download';
 import { store } from './lib/store';
 import { SHORT_PASSAGE } from './passages';
@@ -95,14 +96,6 @@ function unlock(): void {
   player.src = url;
   player.play().catch(() => {}).finally(() => URL.revokeObjectURL(url));
 }
-function silentWav(): ArrayBuffer {
-  const bytes = new Uint8Array(44 + 1600);
-  const view = new DataView(bytes.buffer);
-  [0x46464952, 36 + 1600, 0x45564157, 0x20746d66, 16, 0x00010001, 8000, 16000, 0x00100002, 0x61746164, 1600]
-    .forEach((word, i) => view.setUint32(i * 4, word, true));
-  return bytes.buffer;
-}
-
 async function press(slot: Slot): Promise<void> {
   message = '';
   if (making) {

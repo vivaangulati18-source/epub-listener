@@ -24,11 +24,12 @@ const VINCENT: SavedVoice = { id: 'vincent', name: 'Vincent', settings: PLAIN };
 export const starter = (): Library => ({
   voices: [{ id: 'vincent-otis', name: 'Vincent and Otis', settings: { ...PLAIN, blend: 'otis', mix: 0.4 } }, VINCENT],
   narrator: 'vincent-otis',
-  dialogue: null,
+  // A little higher than the narrator, and close enough in character not to distract.
+  dialogue: 'vincent',
 });
 
 export function parseLibrary(json: string | null): Library {
-  let raw: Partial<Library> | null = null;
+  let raw: (Partial<Library> & { version?: number }) | null = null;
   try {
     raw = JSON.parse(json ?? 'null');
   } catch { /* Damaged: start again. */ }
@@ -38,14 +39,16 @@ export function parseLibrary(json: string | null): Library {
     .map((v) => ({ id: v.id, name: v.name, settings: clean(v.settings) }));
   const role = (id: unknown) => voices.find((v) => v.id === id)?.id ?? null;
   const library = { voices, narrator: role(raw.narrator), dialogue: role(raw.dialogue) };
-  // The library the first studio began with, never changed since: bring in the chosen narrator.
-  const untouched = JSON.stringify(library) === JSON.stringify({ voices: [VINCENT], narrator: 'vincent', dialogue: null });
+  if (raw.version) return library;
+  // A library that is exactly what an earlier version began with was never changed: use today's.
+  const same = (old: Library) => JSON.stringify(library) === JSON.stringify(old);
+  const untouched = same({ voices: [VINCENT], narrator: 'vincent', dialogue: null }) || same({ ...starter(), dialogue: null });
   return untouched ? starter() : library;
 }
 
 export const loadLibrary = (): Library => parseLibrary(localStorage.getItem(KEY));
 /** localStorage saves at once, so nothing is lost if the app is closed right after a tap. */
-export const storeLibrary = (library: Library): void => localStorage.setItem(KEY, JSON.stringify(library));
+export const storeLibrary = (library: Library): void => localStorage.setItem(KEY, JSON.stringify({ ...library, version: 3 }));
 
 export const findByName = (library: Library, name: string): SavedVoice | undefined =>
   library.voices.find((v) => v.name.toLowerCase() === name.trim().toLowerCase());
