@@ -136,5 +136,6 @@ export function storageScreen(redraw: () => void): Child[] {
     }))),
     old,
     h('section', { 'aria-label': 'Protection' }, kept, ask),
+    h('p', { className: 'version' }, __BUILD__),
   ];
 }

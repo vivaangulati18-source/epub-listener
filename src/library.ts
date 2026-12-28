@@ -98,12 +98,11 @@ function shelfScreen(): Child[] {
     h('header', { className: 'top' }, h('h1', { tabIndex: -1 }, 'Library'),
       ready && !busy && books.length > 0 && h('button', { className: 'round', 'aria-label': 'Add a book', onclick: () => picker.click() }, plusIcon())),
     ...notices.filter((n) => n.bad).map((n) => h('section', { className: 'notice', role: 'status' }, h('h2', {}, n.title), h('p', {}, n.text))),
-    fine.length > 0 && h('p', { className: 'quiet center', role: 'status' }, fine.length === 1 ? fine[0].title : `Added ${count(fine.length, 'book')}`),
+    fine.length > 0 && h('p', { className: 'unseen', role: 'status' }, fine.length === 1 ? fine[0].title : `Added ${count(fine.length, 'book')}`),
     busy
       ? card(`Adding ${busy.name}`, stage, bar)
       : ready && !books.length && h('section', { className: 'welcome' },
-          h('img', { src: 'icon-192.png', alt: '' }), h('h2', {}, 'Your books, read aloud'),
-          h('p', { className: 'quiet' }, 'They never leave your phone.'),
+          h('img', { src: 'icon-192.png', alt: '' }),
           h('button', { className: 'primary', onclick: () => picker.click() }, 'Add a book')),
     books.length > 0 && h('ul', { className: 'shelf' }, ...books.map((book) => h('li', {}, h('a', { className: 'book', href: `#book/${book.id}` },
       h('div', { className: 'stand' }, cover(book)),
@@ -113,8 +112,6 @@ function shelfScreen(): Child[] {
         h('span', { className: 'unseen' }, progressText(book)),
         progress(book) > 0 && h('progress', { max: 1, value: progress(book), 'aria-hidden': 'true' })))))),
     h('nav', { className: 'menu', 'aria-label': 'More' }, h('a', { href: 'studio.html' }, 'Voices'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
-    h('footer', {},
-      h('p', { className: 'version' }, __BUILD__)),
   ];
 }
 

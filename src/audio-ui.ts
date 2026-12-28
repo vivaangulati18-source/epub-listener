@@ -278,6 +278,5 @@ export function wordsScreen(): Child[] {
         } }, 'Save')),
       status),
     list,
-    h('p', { className: 'quiet' }, 'Used in chapters prepared from now on.'),
   ];
 }
