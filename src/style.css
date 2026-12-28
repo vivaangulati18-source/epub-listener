@@ -168,7 +168,8 @@ section .menu { padding: 0; margin-bottom: -0.6rem; }
 .about > div { min-width: 0; overflow-wrap: anywhere; }
 .about h1 { font-size: 1.65rem; }
 .about h1 + p { color: var(--quiet); margin-top: 0.25rem; }
-.about > button { width: 100%; }
+.about > button, .about > .button { width: 100%; }
+.about > .button { margin-top: -0.5rem; }
 .about > button + p { margin-top: -0.6rem; }
 .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1rem; margin-top: 0.4rem; }
 .chapters li { display: grid; grid-template-columns: 44px minmax(0, 1fr); border-top: 0.5px solid var(--line); }

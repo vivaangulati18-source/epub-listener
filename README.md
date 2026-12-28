@@ -114,6 +114,10 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - The next chapter starts by itself. iOS may refuse this while the phone is locked; the place is kept, and Play carries on.
 - With the phone locked, a chapter that is still being made may stop where the voice had got to.
 
+## Reading
+
+- A chapter's text can be read as well as heard. The app remembers the paragraph, separately from the listening place.
+
 ## Storage
 
 - Everything is kept in IndexedDB, which can save a chapter's piece and its record in one step, so a crash never leaves half

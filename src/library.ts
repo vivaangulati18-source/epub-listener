@@ -5,6 +5,7 @@ import {
 import {
   type Book, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
+import { blockAt, forgetReading, readingOf, saveReading } from './books/reading';
 import { forgetPlace, latest, placedBooks } from './player/places';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen } from './player/ui';
 import { setShelf, storageScreen, tidyFinished } from './storage-ui';
@@ -120,6 +121,9 @@ function bookScreen(book: Book): Child[] {
   const audio = bookAudio(book, (chapter) => player.forget(book, chapter));
   const play = h('button', { className: 'primary', onclick: () => listen(book) });
   const where = h('p', { className: 'quiet' });
+  const reading = readingOf(book.id);
+  const first = Math.max(0, book.chapters.findIndex((c) => c.include));
+  const read = h('a', { className: 'button', href: `#book/${book.id}/${reading && book.chapters[reading.chapter] ? reading.chapter : first}` }, reading ? 'Continue reading' : 'Read');
   const heard = h('p', { className: 'quiet' });
   const statuses = book.chapters.map(() => h('small', { className: 'ready' }));
   const refresh = () => {
@@ -142,7 +146,7 @@ function bookScreen(book: Book): Child[] {
     h('div', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author),
-        heard), play, where),
+        heard), play, where, read),
     foreign && h('section', { className: 'notice' }, h('h2', {}, `This book may be in ${languageName(book.language)}`),
       h('p', {}, 'The voice only speaks English.')),
     audio.node,
@@ -191,17 +195,55 @@ async function remove(book: Book): Promise<void> {
   location.hash = '';
 }
 
+/** The height on the screen, just under the back button, that counts as where the reader is. */
+const READING_LINE = 80;
+let savePlaceNow: () => void = () => {};
+
+/** Go to where reading stopped in this chapter, then follow along. */
+function keepReadingPlace(book: Book, chapter: number, text: HTMLElement): void {
+  const saved = readingOf(book.id);
+  const target = saved?.chapter === chapter && (saved.block > 0 || saved.part > 0) ? text.children[saved.block] : undefined;
+  if (target) {
+    app.classList.remove('enter'); // Its movement would throw off the measuring.
+    const { top, height } = target.getBoundingClientRect();
+    scrollTo(0, scrollY + top + saved!.part * height - READING_LINE);
+  }
+  let from = scrollY;
+  let timer = 0;
+  savePlaceNow = () => {
+    clearTimeout(timer);
+    timer = 0;
+    // Only the reader's own scrolling counts, not opening the page.
+    if (!text.isConnected || Math.abs(scrollY - from) < 4) return;
+    from = scrollY;
+    const at = blockAt([...text.children].map((el) => el.getBoundingClientRect()), READING_LINE);
+    if (at) saveReading(book.id, { chapter, ...at });
+    else if (readingOf(book.id)?.chapter === chapter) saveReading(book.id, { chapter, block: 0, part: 0 });
+  };
+  text.addEventListener('reading', () => (timer ||= window.setTimeout(savePlaceNow, 400)));
+}
+addEventListener('scroll', () => app.querySelector('.reading')?.dispatchEvent(new Event('reading')), { passive: true });
+addEventListener('pagehide', () => savePlaceNow());
+document.addEventListener('visibilitychange', () => document.hidden && savePlaceNow());
+
 function chapterScreen(book: Book, index: number): Child[] {
   const chapter = book.chapters[index];
   const text = h('div', { className: 'reading' }, h('p', { className: 'quiet' }, 'Opening…'));
   void openBook(book).then((epub) => epub.text(chapter)).then(
-    (blocks) => text.replaceChildren(...blocks.map((b) =>
-      b.kind === 'break' ? h('p', { className: 'scene', 'aria-label': 'Scene break' }, '• • •') : h(b.kind === 'heading' ? 'h3' : 'p', {}, b.text))),
+    (blocks) => {
+      text.replaceChildren(...blocks.map((b) =>
+        b.kind === 'break' ? h('p', { className: 'scene', 'aria-label': 'Scene break' }, '• • •') : h(b.kind === 'heading' ? 'h3' : 'p', {}, b.text)));
+      if (text.isConnected) keepReadingPlace(book, index, text);
+    },
     (error) => text.replaceChildren(h('p', { className: 'bad' }, reason(error))),
   );
   const audio = chapterAudio(book, index, () => listen(book, index), () => player.forget(book, index));
   setLive(audio.update);
-  const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button' }, label);
+  const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button', onclick: () => {
+    savePlaceNow(); // First, so that it cannot overwrite the new place afterwards.
+    // Someone reading this chapter is now reading that one.
+    if (readingOf(book.id)?.chapter === index) saveReading(book.id, { chapter: to, block: 0, part: 0 });
+  } }, label);
   return [
     backLink(book.title, `#book/${book.id}`),
     header(chapter.title, h('p', {}, listening(chapter.words))),
@@ -253,6 +295,8 @@ function goBack(event: Event): void {
 
 function render(): void {
   const hash = location.hash;
+  savePlaceNow(); // Before the text is taken away.
+  savePlaceNow = () => {};
   setLive(() => {});
   deck = () => {};
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
@@ -286,6 +330,7 @@ async function begin(): Promise<void> {
       notices = [{ bad: true, title: `iOS cleared ${lost.length === 1 ? 'a book' : `${lost.length} books`}`,
         text: 'This can happen when the phone runs short of space or the app is not opened for some weeks. Please add your books again.' }];
       lost.forEach(forgetPlace);
+      lost.forEach(forgetReading);
     }
     await Promise.all(books.flatMap((book) => [loadCover(book), loadTracks(book)]));
   } catch (error) {
