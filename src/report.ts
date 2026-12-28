@@ -49,7 +49,7 @@ export function buildReport(
       const slow = slowdown(l.speeds);
       out.push(
         '', `15 MINUTES, ${modelById(l.modelId).name}, ${voiceName(l.modelId, l.voiceId)} (${l.backend})`,
-        `Speed each minute: ${l.speeds.map((s) => s.toFixed(1)).join(' ')}`,
+        `Speed about once a minute: ${l.speeds.map((s) => s.toFixed(1)).join(' ')}`,
         slow ? `Slowdown: ${slow.percent}% (${times(slow.first)} to ${times(slow.last)})` : 'Too short to judge slowdown',
         `Could listen for an hour: ${l.verdict ?? 'not answered'}${l.wentToBackground ? '; the app left the screen' : ''}`,
       );

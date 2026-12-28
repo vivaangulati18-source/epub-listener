@@ -334,7 +334,7 @@ function longCard(current: Session): HTMLElement {
       !!slow && h('p', {}, slow.percent > 5
         ? `It slowed by ${slow.percent}% as the phone warmed up, from ${times(slow.first)} to ${times(slow.last)}.`
         : `No real slowdown: ${times(slow.first)} at the start, ${times(slow.last)} at the end.`),
-      h('p', { className: 'quiet' }, `Speed in each minute of audio: ${l.speeds.map((s) => s.toFixed(1)).join(', ')}`),
+      h('p', { className: 'quiet' }, `Speed through the recording, about once a minute: ${l.speeds.map((s) => s.toFixed(1)).join(', ')}`),
       l.wentToBackground && h('p', { className: 'quiet' }, 'The app left the screen while this was made, so its speeds are not reliable.'),
       choices('Still comfortable? Could you listen for an hour?', `long-${l.modelId}`, HOUR, l.verdict, (verdict) => {
         l.verdict = verdict;
