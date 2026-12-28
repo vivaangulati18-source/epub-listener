@@ -74,3 +74,35 @@ textarea { width: 100%; font: 0.85rem/1.4 ui-monospace, monospace; border-radius
   background: var(--card); border-top: 1px solid var(--line);
 }
 .player audio { width: 100%; }
+
+/* Voice studio */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: start; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.presets button { padding-inline: 0.5rem; }
+.tile { border: 1.5px solid var(--line); border-radius: 14px; padding: 0.6rem; display: grid; gap: 0.6rem; min-width: 0; height: 100%; align-content: start; }
+.tile.chosen { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tile button { border: 0; padding: 0.25rem; display: grid; text-align: left; width: 100%; font-weight: 400; }
+.tile button span { color: var(--ink); }
+.tile dl { grid-template-columns: 1fr; gap: 0; padding: 0 0.25rem; }
+.tile dd + dt { margin-top: 0.35rem; }
+.field { display: grid; gap: 0.4rem; }
+label, legend, output { font-weight: 600; }
+.options label { font-weight: 400; }
+output { color: var(--quiet); text-align: right; }
+select, input[type='text'], textarea.own {
+  font: inherit; color: inherit; background: var(--bg); width: 100%; min-height: 50px; padding: 0.6rem 0.75rem;
+  border: 1.5px solid var(--line); border-radius: 12px;
+}
+.slider { display: grid; }
+.slider .quiet { margin-top: -0.35rem; }
+input[type='range'] { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+.passage { white-space: pre-line; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+.compare .pair { align-items: stretch; }
+.compare button { display: grid; justify-items: center; padding: 0.4rem 0.5rem; line-height: 1.25; }
+.compare small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.compare progress { height: 6px; }
+.status { font-size: 0.9rem; }
+footer { padding: 0.5rem 0.25rem; display: grid; gap: 0.5rem; }
+a { color: var(--accent); }
+footer a, header a { display: inline-block; padding: 0.6rem 0; }

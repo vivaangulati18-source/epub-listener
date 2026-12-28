@@ -1,5 +1,5 @@
 import type { Model, ModelFile } from './models';
-import { filesFor } from './models';
+import { MODELS, filesFor, modelById } from './models';
 import { resumable } from '../lib/resume';
 
 /** Phonon's own library looks for its files in a cache of this name, so all models share it. */
@@ -81,3 +81,19 @@ async function fetchToCache(
 }
 
 export const deleteModels = (): Promise<boolean> => caches.delete(MODEL_CACHE);
+
+/** Models other than `keepId` that are taking up space. */
+export async function leftoverModels(keepId: string): Promise<{ count: number; bytes: number }> {
+  if (!(await caches.has(MODEL_CACHE))) return { count: 0, bytes: 0 };
+  const saved = new Set((await (await caches.open(MODEL_CACHE)).keys()).map((request) => request.url));
+  const sizes = MODELS.filter((m) => m.id !== keepId)
+    .map((m) => filesFor(m).filter((f) => saved.has(f.url)).reduce((sum, f) => sum + f.bytes, 0))
+    .filter((bytes) => bytes > 0);
+  return { count: sizes.length, bytes: sizes.reduce((a, b) => a + b, 0) };
+}
+
+export async function deleteModelsExcept(keepId: string): Promise<void> {
+  const keep = new Set(filesFor(modelById(keepId)).map((f) => f.url));
+  const cache = await caches.open(MODEL_CACHE);
+  for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
+}

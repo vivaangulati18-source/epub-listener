@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MODELS } from '../src/engine/models';
 import { Journal, explainEnding } from '../src/bench/journal';
 import type { HourAnswer, Session } from '../src/bench/session';
-import { answersOf, applyCrash, entries, newSession, preparationDone, rank, recommend, restoreAnswers, retryFailed, retryable, slowdown, tooShort, topTwo } from '../src/bench/session';
+import { answersOf, applyCrash, entries, newSession, preparationDone, rank, recommend, restoreAnswers, retryFailed, retryable, slowdown, topTwo } from '../src/bench/session';
+import { tooShort } from '../src/lib/text';
 
 const clip = { key: 'k', parts: 1, samples: 24000, sampleRate: 24000, gain: 1 };
 

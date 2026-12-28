@@ -33,7 +33,8 @@ export class PhononEngine implements TTSEngine {
     this.threads = this.backend === 'wasm' ? this.#tts.threads : 1;
   }
 
-  async *speak(text: string, voiceId: string, { signal }: SpeakOptions = {}): AsyncIterable<Float32Array> {
+  async *speak(text: string, voiceId: string, { signal, blend, pace = 1, pause = 1 }: SpeakOptions = {}): AsyncIterable<Float32Array> {
+    if (blend || pace !== 1 || pause !== 1) throw new Error('Phonon cannot blend voices or change its pace.');
     if (!this.#tts) throw new Error('The voice model is not loaded.');
     yield* this.#tts.stream(text, { voice: voiceId, signal });
   }

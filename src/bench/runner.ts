@@ -9,7 +9,8 @@ import { ClipWriter, deleteClip } from '../lib/clip';
 import { LONG_PASSAGE, SHORT_PASSAGE } from '../passages';
 import type { Journal } from './journal';
 import type { LongResult, ModelResult, Session, Trial, VoiceResult } from './session';
-import { GIVE_UP_SPEED, tooShort } from './session';
+import { tooShort } from '../lib/text';
+import { GIVE_UP_SPEED } from './session';
 
 const WARM_UP = 'The harbour was quiet, and the boats moved a little on the water.';
 const TRIAL = 'She opened the window and listened. Somewhere below, a door closed, and then the whole house was still.';

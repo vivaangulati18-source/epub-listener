@@ -1,15 +1,18 @@
 /** Runs the ONNX models. One worker holds one model; closing the worker frees its memory. */
 import type * as Ort from 'onnxruntime-web';
 import type { EngineKind } from './models';
-import type { Backend } from './types';
+import type { Backend, SpeakOptions } from './types';
 import { MODEL_CACHE } from './download';
-import { group, splitSentences, wrapSentence } from '../lib/split';
+import { gather, group, splitSentences, wrapSentence } from '../lib/split';
 import { speakDates, supertonicText } from '../lib/text';
 import { readNpz } from '../lib/npz';
+import { stretchPauses } from '../voice/pauses';
+
+type Style = Pick<SpeakOptions, 'fastStart' | 'blend' | 'pace' | 'pause'>;
 
 export type WorkerRequest =
   | { type: 'load'; kind: EngineKind; backend: Backend; threads: number; urls: Record<string, string>; base: string }
-  | { type: 'speak'; text: string; voice: string; fastStart: boolean }
+  | ({ type: 'speak'; text: string; voice: string } & Style)
   | { type: 'cancel' };
 
 export type WorkerReply =
@@ -19,7 +22,7 @@ export type WorkerReply =
   | { type: 'error'; message: string };
 
 type LoadRequest = Extract<WorkerRequest, { type: 'load' }>;
-type Say = (text: string, voice: string, fastStart: boolean) => AsyncGenerator<Float32Array>;
+type Say = (text: string, voice: string, style: Style) => AsyncGenerator<Float32Array>;
 
 const post = (reply: WorkerReply, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
 
@@ -33,7 +36,7 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
     else if (data.type === 'load') await load(data);
     else {
       cancelled = false;
-      for await (const pcm of say(data.text, data.voice, data.fastStart)) {
+      for await (const pcm of say(data.text, data.voice, data)) {
         if (cancelled) break;
         post({ type: 'audio', pcm }, [pcm.buffer]);
         // Let a waiting "cancel" in between pieces.
@@ -101,48 +104,78 @@ async function loadPhonemeModel(kind: EngineKind, bytes: Bytes, json: Json, sess
     return style;
   };
 
-  return async function* (text, voice, fastStart) {
-    const style = await styleOf(voice);
+  /** A voice is a table of numbers, so a blend is the weighted average of two tables. */
+  const blended = async (voice: string, blend: Style['blend']): Promise<Float32Array> => {
+    const first = await styleOf(voice);
+    if (!blend) return first;
+    const second = await styleOf(blend.voiceId);
+    return first.map((x, i) => x + (second[i] - x) * blend.amount);
+  };
+
+  return async function* (text, voice, { fastStart, blend, pace = 1, pause = 1 }) {
+    const style = await blended(voice, blend);
     const spoken: string[] = [];
+    const sentenceEnds = new Set<number>(); // Which entries of `spoken` finish a sentence.
     for (const sentence of splitSentences(speakDates(text))) {
       const phonemes = (await phonemize(sentence, { profile: 'kokoro' })).trim();
-      if (phonemes) spoken.push(...wrapSentence(phonemes, MAX_PHONEMES));
+      if (phonemes) sentenceEnds.add(spoken.push(...wrapSentence(phonemes, MAX_PHONEMES)) - 1);
     }
-    const chunks = group(spoken, MAX_PHONEMES, fastStart);
-    for (const [i, chunk] of chunks.entries()) {
+    const chunks = gather(spoken, MAX_PHONEMES, fastStart);
+    let part = 0;
+    for (const [i, parts] of chunks.entries()) {
       if (cancelled) return;
-      const ids = [...chunk].map((c) => vocab[c] ?? (kitten && '()'.includes(c) ? vocab[','] : undefined)).filter((id) => id !== undefined);
+      const ids: number[] = [];
+      const breaks: number[] = []; // Token positions of the spaces between sentences.
+      for (const [j, phonemes] of parts.entries()) {
+        for (const c of j ? ` ${phonemes}` : phonemes) {
+          const id = vocab[c] ?? (kitten && '()'.includes(c) ? vocab[','] : undefined);
+          if (id !== undefined) ids.push(id);
+        }
+        if (sentenceEnds.has(part++) && j < parts.length - 1) breaks.push(ids.length + 1);
+      }
       const tokens = kitten ? [0, ...ids, 10, 0] : [0, ...ids, 0];
       const row = Math.min(kitten ? tokens.length - 1 : ids.length, style.length / 256 - 1);
       const output = await model.run({
         input_ids: new ort.Tensor('int64', BigInt64Array.from(tokens, BigInt), [1, tokens.length]),
         style: new ort.Tensor('float32', style.slice(row * 256, (row + 1) * 256), [1, 256]),
-        speed: new ort.Tensor('float32', new Float32Array([1]), [1]),
+        speed: new ort.Tensor('float32', new Float32Array([pace]), [1]),
       });
       const wave = output.waveform.data as Float32Array;
-      const pcm = kitten ? trim(wave, output.durations.data as BigInt64Array, i === 0) : wave.slice();
+      const durations = output.durations?.data as BigInt64Array | undefined;
+      const pcm = kitten ? trim(wave, durations!, i === 0) : { audio: wave.slice(), lead: 0 };
+      let audio = pcm.audio;
+      if (durations && pause !== 1) {
+        const perFrame = samplesPerFrame(wave, durations);
+        const starts = breaks.map((token) => durations.slice(0, token).reduce((sum, d) => sum + Number(d), 0) * perFrame - pcm.lead);
+        audio = stretchPauses(audio, starts, pause, 24000);
+      }
       // Kitten's reference implementation joins pieces with 0.15 s of silence. Kokoro's have their own.
-      const gap = kitten && i < chunks.length - 1 ? 3600 : 0;
-      const out = new Float32Array(pcm.length + gap);
-      out.set(pcm);
+      const gap = kitten && i < chunks.length - 1 ? Math.round(3600 * pause) : 0;
+      const out = new Float32Array(audio.length + gap);
+      out.set(audio);
       yield out;
     }
   };
 }
 
-/** The reference implementation's trimming: drop padding frames, then fade the edges by 5 ms. */
-function trim(wave: Float32Array, durations: BigInt64Array, keepStart: boolean): Float32Array {
+function samplesPerFrame(wave: Float32Array, durations: BigInt64Array): number {
   const frames = durations.reduce((sum, d) => sum + Number(d), 0);
-  const perFrame = Math.max(1, Math.round(wave.length / Math.max(frames, 1)));
+  return Math.max(1, Math.round(wave.length / Math.max(frames, 1)));
+}
+
+/** The reference implementation's trimming: drop padding frames, then fade the edges by 5 ms. */
+function trim(wave: Float32Array, durations: BigInt64Array, keepStart: boolean): { audio: Float32Array; lead: number } {
+  const perFrame = samplesPerFrame(wave, durations);
   const lead = keepStart ? 0 : Math.max(0, Number(durations[0]) - 1) * perFrame;
   const trail = Math.max(0, Number(durations[durations.length - 1]) - 1) * perFrame;
-  const pcm = lead + trail + perFrame < wave.length ? wave.slice(lead, wave.length - trail) : wave.slice();
+  const fits = lead + trail + perFrame < wave.length;
+  const pcm = fits ? wave.slice(lead, wave.length - trail) : wave.slice();
   const fade = Math.min(120, pcm.length >> 3);
   for (let i = 0; i < fade; i++) {
     pcm[i] *= i / fade;
     pcm[pcm.length - 1 - i] *= i / fade;
   }
-  return pcm;
+  return { audio: pcm, lead: fits ? lead : 0 };
 }
 
 const SUPERTONIC_STEPS = 8; // Its makers' default. Fewer is faster and rougher.
@@ -174,7 +207,7 @@ async function loadSupertonic(bytes: Bytes, json: Json, session: Session): Promi
     return style;
   };
 
-  const speak: Say = async function* (text, voice, fastStart) {
+  const speak: Say = async function* (text, voice, { fastStart }) {
     const style = await styleOf(voice);
     const chunks = group(splitSentences(text).flatMap((s) => wrapSentence(s, 300)), 300, fastStart);
     for (const [i, chunk] of chunks.entries()) {

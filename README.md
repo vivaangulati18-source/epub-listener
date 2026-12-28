@@ -65,7 +65,10 @@ one do not appear in the other, so do the voice test in one place from start to 
 | `TTSEngine`, the interface every model sits behind | `src/engine/types.ts` |
 | Phonon, through its makers' library | `src/engine/phonon.ts` |
 | Kitten, Kokoro and Supertonic, through ONNX Runtime | `src/engine/onnx.ts`, `onnx.worker.ts` |
-| Test runner, crash detection, scoring | `src/bench/` |
+| The voice studio (the main page) | `src/app.ts` |
+| Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
+| Pauses and tone, applied while audio is made | `src/voice/pauses.ts`, `tone.ts` |
+| The voice test from phase 1 (`test.html`) | `src/test-page.ts`, `src/bench/` |
 | Offline use, and multi-core processing on GitHub Pages | `public/sw.js` |
 
 Each model is loaded by itself in a worker, which is closed before the next one starts. Where WebGPU
@@ -73,6 +76,15 @@ and WebAssembly can both run, both are timed on the same text and the faster one
 that one stops producing speech, the app says so and uses the other. Downloads carry on after a dropped
 connection. All
 recordings are brought to the same loudness, since louder voices otherwise seem better.
+
+## The chosen voice
+
+Phase 1 was a blind test of ten voices on an iPhone 16 Plus with iOS 26. Kitten TTS 2 Nano's Vincent won:
+5 of 5 for naturalness, about 6 times faster than real time, and 10% slower after 15 minutes of work.
+
+The model has ten English voices. Each is a table of numbers, so two can be blended by averaging their
+tables. Pace is set in the model. Pauses are lengthened or shortened only where the voice is already
+quiet, so words are never cut.
 
 ## Models considered and left out
 

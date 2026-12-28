@@ -46,7 +46,7 @@ const page = async (request) => {
     const response = await fetch(request, { signal: AbortSignal.timeout(1500) });
     if (response.ok) return isolated(response);
   } catch { /* fall through to the saved page */ }
-  return isolated((await cache.match(home)) ?? (await fetch(request)));
+  return isolated((await cache.match(request, { ignoreSearch: true })) ?? (await cache.match(home)) ?? (await fetch(request)));
 };
 
 const file = async (request) => {

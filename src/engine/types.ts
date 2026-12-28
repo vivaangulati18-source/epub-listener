@@ -4,6 +4,12 @@ export interface SpeakOptions {
   signal?: AbortSignal;
   /** Send the first sentence on its own, so playback can begin sooner. */
   fastStart?: boolean;
+  /** Mix in this much (0 to 1) of a second voice. */
+  blend?: { voiceId: string; amount: number };
+  /** Speaking pace; 1 is the model's own. */
+  pace?: number;
+  /** Multiplies the pauses between sentences. */
+  pause?: number;
 }
 
 /**

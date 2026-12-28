@@ -33,3 +33,6 @@ export function supertonicText(raw: string): string {
   if (!/[.!?;:,'")\]}…]$/.test(text)) text += '.';
   return `<en>${text}</en>`;
 }
+
+/** People speak at 12 to 20 letters a second. Far less audio than that means words are missing. */
+export const tooShort = (text: string, seconds: number): boolean => seconds < text.length / 50;

@@ -11,22 +11,9 @@ import { type DeviceFacts, deviceFacts, deviceRows, isHomeScreen } from './devic
 import { type Clip, clipToWav } from './lib/clip';
 import { store } from './lib/store';
 import { SHORT_PASSAGE } from './passages';
+import { card, h } from './ui/dom';
+import { setUpServiceWorker } from './ui/service-worker';
 import { type LockAnswers, buildReport, megabytes, seconds, times, trialLines } from './report';
-
-type Child = Node | string | false | null | undefined;
-type Props = Record<string, unknown>;
-
-/** Create an element. Text always goes in as text, never as HTML. */
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith('on')) el.addEventListener(key.slice(2), value as EventListener);
-    else if (key in el) (el as unknown as Props)[key] = value;
-    else if (value !== false && value != null) el.setAttribute(key, String(value));
-  }
-  el.append(...children.filter((c): c is Node | string => !!c));
-  return el;
-}
 
 const LOCK_KEY = 'epub-listener.lock';
 const CHOICE_KEY = 'epub-listener.choice';
@@ -223,7 +210,6 @@ const clipButton = (id: string, title: string, clip: Clip) => playButton(id, tit
 
 // ---------------------------------------------------------------- sections
 
-const card = (title: string, ...children: Child[]) => h('section', {}, h('h2', {}, title), ...children);
 const button = (label: string, onclick: () => void, className = '') => h('button', { onclick, className, disabled: !!running }, label);
 
 function choices<T extends string | number>(
@@ -417,7 +403,7 @@ document.body.append(playerBar);
 function render(): void {
   const ready = !!session && preparationDone(session);
   app.replaceChildren(
-    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Phase 1: choose a voice')),
+    h('header', {}, h('h1', {}, 'EPUB Listener'), h('p', {}, 'Voice test from phase 1'), h('a', { href: './' }, 'Back to the voice studio')),
     ...[
       notice && h('section', { className: 'notice', role: 'status' }, h('h2', {}, notice.title), h('p', {}, notice.text)),
       failure && h('section', { className: 'notice', role: 'alert' }, h('h2', {}, 'Something went wrong'), h('p', {}, failure)),
@@ -463,24 +449,6 @@ async function checkLastRun(): Promise<void> {
         ? `The page was closed or reloaded while ${name} was ${doing}. Everything finished before that is saved.`
         : `The app was in the background when it stopped, while ${name} was ${doing}. iOS often closes apps there, so this does not count against the model. Continue when you are ready.`,
     };
-  }
-}
-
-/**
- * GitHub Pages cannot send the two headers that unlock multi-core processing, so the service
- * worker adds them. They only apply from the second load, hence one automatic reload.
- */
-async function setUpServiceWorker(): Promise<void> {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  try {
-    await navigator.serviceWorker.register(`sw.js?v=${encodeURIComponent(__BUILD__)}`);
-    if (self.crossOriginIsolated || sessionStorage.getItem('reloaded')) return;
-    await navigator.serviceWorker.ready;
-    sessionStorage.setItem('reloaded', '1');
-    location.reload();
-    await new Promise(() => {});
-  } catch (error) {
-    console.warn('Service worker unavailable:', error);
   }
 }
 

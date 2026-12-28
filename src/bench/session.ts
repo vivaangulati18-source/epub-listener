@@ -90,9 +90,6 @@ export function retryFailed(session: Session): void {
   session.revealed = false;
 }
 
-/** People speak at 12 to 20 letters a second. Far less audio than that means words are missing. */
-export const tooShort = (text: string, seconds: number): boolean => seconds < text.length / 50;
-
 /** Slower than this is hopeless, so the full recordings are not made. */
 export const GIVE_UP_SPEED = 0.5;
 

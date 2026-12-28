@@ -48,7 +48,7 @@ export class OnnxEngine implements TTSEngine {
     });
   }
 
-  async *speak(text: string, voiceId: string, { signal, fastStart }: SpeakOptions = {}): AsyncIterable<Float32Array> {
+  async *speak(text: string, voiceId: string, { signal, fastStart, blend, pace, pause }: SpeakOptions = {}): AsyncIterable<Float32Array> {
     const queue: WorkerReply[] = [];
     let wake: () => void = () => {};
     this.#listener = (reply) => {
@@ -59,7 +59,7 @@ export class OnnxEngine implements TTSEngine {
     signal?.addEventListener('abort', onAbort, { once: true });
     let finished = false;
     try {
-      this.#send({ type: 'speak', text, voice: voiceId, fastStart: !!fastStart });
+      this.#send({ type: 'speak', text, voice: voiceId, fastStart: !!fastStart, blend, pace, pause });
       for (;;) {
         const reply = queue.shift();
         if (!reply) {

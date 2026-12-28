@@ -43,14 +43,22 @@ export function wrapSentence(sentence: string, max: number): string[] {
   return parts;
 }
 
-/** Join neighbours while they fit in `max`. With `firstAlone`, the first stays on its own. */
-export function group(parts: string[], max: number, firstAlone = false): string[] {
-  const groups: string[] = [];
-  parts.forEach((part) => {
-    const last = groups.length - 1;
-    const joinable = last >= 0 && !(firstAlone && last === 0);
-    if (joinable && groups[last].length + 1 + part.length <= max) groups[last] += ` ${part}`;
-    else groups.push(part);
-  });
+/** Gather neighbours while they fit in `max` with a space between. With `firstAlone`, the first stays on its own. */
+export function gather(parts: string[], max: number, firstAlone = false): string[][] {
+  const groups: string[][] = [];
+  let length = 0;
+  for (const part of parts) {
+    const joinable = groups.length > (firstAlone ? 1 : 0) && length + 1 + part.length <= max;
+    if (joinable) {
+      groups[groups.length - 1].push(part);
+      length += 1 + part.length;
+    } else {
+      groups.push([part]);
+      length = part.length;
+    }
+  }
   return groups;
 }
+
+export const group = (parts: string[], max: number, firstAlone = false): string[] =>
+  gather(parts, max, firstAlone).map((parts) => parts.join(' '));
