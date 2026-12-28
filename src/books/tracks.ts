@@ -1,5 +1,5 @@
 /** The audio made for each chapter: pieces while it is being made, then a single file. */
-import { type Codec, type Frames, mp4File } from '../audio/mp4';
+import { type Codec, type Frames, framesToSeconds, mp4File } from '../audio/mp4';
 import { store } from '../lib/store';
 import type { VoiceSettings } from '../voice/settings';
 
@@ -20,6 +20,8 @@ export interface Track {
   /** How many things to say there are, and how many are safely saved. */
   units: number;
   next: number;
+  /** How much of the text that is, from 0 to 1. */
+  share?: number;
   pieces: number;
   seconds: number;
   bytes: number;
@@ -53,6 +55,9 @@ async function pieces(book: string, track: Track): Promise<Frames[]> {
   return found;
 }
 
+/** Note that a chapter has nothing in it to say, so that it is passed over. */
+export const saveEmpty = (book: string, track: Track): Promise<unknown> => store.set('files', trackKey(book, track.chapter), track);
+
 /** Join the pieces into one file, check that it was saved, and only then let go of the pieces. */
 export async function finishTrack(book: string, track: Track): Promise<Track> {
   const file = mp4File(await pieces(book, track), track.codec, track.rate);
@@ -64,12 +69,17 @@ export async function finishTrack(book: string, track: Track): Promise<Track> {
   return done;
 }
 
-/** The finished file, or as much as has been made so far. */
-export async function audioOf(book: string, track: Track): Promise<Blob> {
-  if (track.state === 'part') return mp4File(await pieces(book, track), track.codec, track.rate);
+/** The finished file, or as much as has been made so far. `ends` is where its pieces end, in seconds. */
+export async function audioOf(book: string, track: Track): Promise<{ file: Blob; ends: number[] }> {
+  if (track.state === 'part') {
+    const made = await pieces(book, track);
+    let frames = 0;
+    const ends = made.map((p) => framesToSeconds((frames += p.sizes.length), track.codec, track.rate));
+    return { file: mp4File(made, track.codec, track.rate), ends };
+  }
   const file = await store.get<Blob>('files', fileKey(book, track.chapter));
   if (!file) throw new Error('The audio of this chapter is missing. iOS may have cleared it. Delete the audio and make it again.');
-  return file;
+  return { file, ends: [] };
 }
 
 export const removeTrack = (book: string, chapter: number): Promise<void> =>

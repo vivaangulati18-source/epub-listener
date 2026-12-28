@@ -5,6 +5,9 @@ import {
 import {
   type Book, bytesUsed, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
+import { isHomeScreen } from './device';
+import { latest } from './player/places';
+import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen } from './player/ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
 import { loadLibrary } from './voice/library';
@@ -109,7 +112,10 @@ function shelfScreen(): Child[] {
     h('footer', {},
       books.length > 0 && h('p', { className: 'quiet' }, `${count(books.length, 'book')}, ${megabytes(total)} in all`),
       h('div', { className: 'links' }, h('a', { href: 'studio.html' }, 'Voice studio'), h('a', { href: '#words' }, 'Pronunciations')),
-      h('p', { className: 'quiet' }, `Phase 4: audio. Version ${__BUILD__}`)),
+      h('p', { className: 'quiet' }, isHomeScreen()
+        ? 'Books here are separate from any you added in Safari.'
+        : 'Books added in Safari stay in Safari. If you open the app from your Home Screen, add them again there.'),
+      h('p', { className: 'quiet' }, `Phase 5: player. Version ${__BUILD__}`)),
   ];
 }
 
@@ -123,9 +129,16 @@ function bookScreen(book: Book): Child[] {
   const problem = h('p', { className: 'bad', role: 'alert' });
   const audio = bookAudio(book);
   const size = h('p', { className: 'quiet' });
+  const play = h('button', { className: 'primary', onclick: () => listen(book) });
+  const where = h('p', { className: 'quiet' });
+  const heard = h('p', { className: 'quiet' });
   const statuses = book.chapters.map(() => h('small', { className: 'ready' }));
   const refresh = () => {
     audio.update();
+    play.textContent = playLabel(book);
+    where.textContent = placeText(book);
+    where.hidden = !where.textContent;
+    heard.textContent = progressText(book);
     size.textContent = `${sizeOf(book)} on this phone`;
     statuses.forEach((el, i) => {
       const status = chapterStatus(book, i) ?? '';
@@ -134,15 +147,17 @@ function bookScreen(book: Book): Child[] {
   };
   refresh();
   setLive(refresh);
+  if (needsVoice(book)) void preparer.warm();
   const foreign = book.language && !['en', 'eng', 'und', 'mul'].includes(book.language);
   return [
     h('a', { className: 'back', href: '#' }, '‹ Your books'),
     h('section', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author),
-        h('p', { className: 'quiet' }, progressText(book)), size)),
+        heard, size)),
     foreign && h('section', { className: 'notice' }, h('h2', {}, 'This book may not be in English'),
       h('p', {}, `It says its language is ${languageName(book.language)}. The voice only speaks English, so it will not sound right.`)),
+    h('section', {}, play, where),
     audio.node,
     card('Chapters', summary,
       h('p', { className: 'quiet' }, 'Tick what you want read. Tap a title to see exactly what the voice will say.'), problem,
@@ -176,6 +191,7 @@ function languageName(code: string): string {
 async function remove(book: Book): Promise<void> {
   if (!confirm(`Delete “${book.title}” from this app? Your original file is not touched.`)) return;
   try {
+    player.forget(book);
     if (preparer.work?.book.id === book.id) await preparer.stop();
     const freed = sizeOf(book);
     await removeBook(book.id);
@@ -199,9 +215,8 @@ function chapterScreen(book: Book, index: number): Child[] {
       b.kind === 'break' ? h('p', { className: 'scene', 'aria-label': 'Scene break' }, '• • •') : h(b.kind === 'heading' ? 'h3' : 'p', {}, b.text))),
     (error) => text.replaceChildren(h('p', { className: 'bad' }, reason(error))),
   );
-  const audio = chapterAudio(book, index);
+  const audio = chapterAudio(book, index, () => listen(book, index), () => player.forget(book, index));
   setLive(audio.update);
-  leave = audio.close;
   const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button' }, label);
   return [
     h('a', { className: 'back', href: `#book/${book.id}` }, `‹ ${book.title}`),
@@ -213,9 +228,34 @@ function chapterScreen(book: Book, index: number): Child[] {
 }
 
 let shown: string | null = null;
-/** Tidies up after the screen being left. */
-let leave: () => void = () => {};
 const scrolls = new Map<string, number>();
+
+const mini = miniPlayer();
+document.body.append(mini.node);
+/** Keeps the player's screen, the small bar and the lock screen up to date. */
+let deck: () => void = () => {};
+const refreshPlayer = () => {
+  deck();
+  mini.update(location.hash === '#play');
+  describe(player.book ? covers.get(player.book.id) : undefined);
+};
+player.onchange = refreshPlayer;
+preparer.onchange = ((before) => () => {
+  before();
+  mini.update(location.hash === '#play');
+})(preparer.onchange);
+preparer.ontrack = ((before) => (id, track) => {
+  before(id, track);
+  const book = books.find((b) => b.id === id);
+  if (book) player.trackChanged(book, track);
+})(preparer.ontrack);
+
+function playScreen(book: Book): Child[] {
+  const screen = playerScreen(book, cover(book));
+  deck = screen.update;
+  setLive(screen.update);
+  return screen.nodes;
+}
 
 function goBack(event: Event): void {
   if (shown === null || history.length < 2) return;
@@ -225,13 +265,13 @@ function goBack(event: Event): void {
 
 function render(): void {
   const hash = location.hash;
-  leave();
-  leave = () => {};
   setLive(() => {});
+  deck = () => {};
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
   const book = books.find((b) => b.id === id);
-  const screen = hash === '#words' ? [h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back'), ...wordsScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
+  const screen = hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [h('a', { className: 'back', href: '#', onclick: goBack }, '‹ Back'), ...wordsScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : shelfScreen();
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
+  refreshPlayer();
   if (shown === hash) return;
   // Tell VoiceOver about the new screen, and go back to where the last visit left off.
   if (shown !== null) app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
@@ -256,6 +296,9 @@ async function begin(): Promise<void> {
     notices = [{ bad: true, title: 'Your library could not be opened', text: reason(error) }];
   }
   ready = true;
+  // Have the last book ready to carry on with, but silent until asked.
+  const last = books.find((b) => b.id === latest());
+  if (last?.place && last.chapters[last.place.chapter] && last.place.fraction < 1) player.open(last, last.place.chapter, last.place.seconds, false);
   render();
   await setUpServiceWorker();
 }

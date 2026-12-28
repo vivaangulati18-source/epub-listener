@@ -1,10 +1,12 @@
 /** Works through a queue of chapters, turning each into audio. */
 import { CheckedEncoder } from '../audio/encoder';
 import { type Book, openBook } from '../books/shelf';
-import { type Track, type Voices, finishTrack, listTracks, removeTrack, savePiece } from '../books/tracks';
+import { type Track, type Voices, finishTrack, listTracks, removeTrack, saveEmpty, savePiece } from '../books/tracks';
+import { isDownloaded } from '../engine/download';
+import { modelById } from '../engine/models';
 import { keepAwake } from '../ui/wake-lock';
 import { loadLibrary } from '../voice/library';
-import { PLAIN, sameSettings } from '../voice/settings';
+import { MODEL_ID, PLAIN, sameSettings } from '../voice/settings';
 import { Finisher } from './finish';
 import { narrate } from './narrate';
 import { fingerprint, planChapter } from './plan';
@@ -26,7 +28,7 @@ export interface Work extends Job {
   left: number | null;
 }
 
-const KEEP_LOADED_MS = 60_000;
+const KEEP_LOADED_MS = 180_000;
 
 /** The voices as chosen now. */
 export function currentVoices(): Voices {
@@ -47,6 +49,8 @@ export class Preparer {
   /** Called whenever a chapter's saved audio changes. */
   ontrack: (bookId: string, track: Track) => void = () => {};
   #stop: AbortController | null = null;
+  /** Ends only the chapter being made, to let a more urgent one go first. */
+  #yield: AbortController | null = null;
   #idle: ReturnType<typeof setTimeout> | undefined;
 
   has(bookId: string, chapter: number): boolean {
@@ -58,6 +62,32 @@ export class Preparer {
     for (const chapter of chapters) if (!this.has(book.id, chapter)) this.queue.push({ book, chapter });
     if (!this.#stop && this.queue.length) void this.#run();
     this.onchange();
+  }
+
+  /** Make this chapter before anything else: someone is waiting to hear it. */
+  urgent(book: Book, chapter: number): void {
+    const { work } = this;
+    if (work?.book.id === book.id && work.chapter === chapter) return;
+    this.queue = this.queue.filter((j) => j.book.id !== book.id || j.chapter !== chapter);
+    if (work) this.queue.unshift({ book: work.book, chapter: work.chapter });
+    this.queue.unshift({ book, chapter });
+    this.problem = null;
+    if (this.#stop) this.#yield?.abort(new DOMException('Something more urgent', 'AbortError'));
+    else void this.#run();
+    this.onchange();
+  }
+
+  /** Load the voice before it is needed, so that the first sound comes sooner. Never starts a download. */
+  async warm(): Promise<void> {
+    if (this.#stop || !(await isDownloaded(modelById(MODEL_ID)).catch(() => false)) || this.#stop) return;
+    clearTimeout(this.#idle);
+    const { signal } = new AbortController();
+    try {
+      await this.voicebox.ready(signal);
+      const { narrator, dialogue } = currentVoices();
+      for (const voice of [narrator, dialogue]) if (voice && !this.#stop) await this.voicebox.level(voice, signal);
+    } catch { /* It will be tried again, and explained, when it is really needed. */ }
+    if (!this.#stop) this.#idle = setTimeout(() => this.voicebox.release(), KEEP_LOADED_MS);
   }
 
   /** Stop at once. What is already saved is kept. */
@@ -78,7 +108,11 @@ export class Preparer {
         for (let job = this.queue.shift(); job; job = this.queue.shift()) {
           this.work = { ...job, stage: 'Opening the chapter', fraction: 0, speed: 0, left: null };
           this.onchange();
-          await this.#prepare(this.work, stop.signal);
+          const mine = (this.#yield = new AbortController());
+          stop.signal.addEventListener('abort', () => mine.abort(stop.signal.reason), { once: true });
+          await this.#prepare(this.work, mine.signal).catch((error) => {
+            if (!mine.signal.aborted || stop.signal.aborted) throw error;
+          });
         }
       } catch (error) {
         this.queue = [];
@@ -151,6 +185,7 @@ export class Preparer {
         },
         save: async (next, frames) => {
           next.firstSound ||= performance.now() - started;
+          next.share = letters[next.next - 1] / total;
           await savePiece(book.id, next, frames);
           this.ontrack(book.id, { ...next });
         },
@@ -165,6 +200,10 @@ export class Preparer {
     if (units.length) {
       update({ stage: 'Saving the chapter', fraction: 1, left: null });
       this.ontrack(book.id, await finishTrack(book.id, track));
-    } else throw new Error(`There is nothing to read in “${book.chapters[chapter].title}”. Untick it, then try again.`);
+    } else {
+      const empty: Track = { ...track, state: 'done' };
+      await saveEmpty(book.id, empty);
+      this.ontrack(book.id, empty);
+    }
   }
 }

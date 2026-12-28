@@ -1,7 +1,6 @@
 /** The parts of the library that prepare chapters and let the user listen to them. */
-import { mimeType } from './audio/mp4';
 import type { Book } from './books/shelf';
-import { type Track, audioOf, listTracks, removeTrack } from './books/tracks';
+import { type Track, listTracks, removeTrack } from './books/tracks';
 import { LoudnessMeter, silentWav, toInt16, wavHeader } from './lib/audio';
 import { trimSilence } from './speech/finish';
 import { Preparer, currentVoices } from './speech/preparer';
@@ -38,6 +37,7 @@ export async function loadTracks(book: Book): Promise<void> {
   tracks.set(book.id, new Map((await listTracks(book.id)).map((t) => [t.chapter, t])));
 }
 const trackOf = (book: Book, chapter: number): Track | undefined => tracks.get(book.id)?.get(chapter);
+export const loadedTrack = trackOf;
 export const audioBytes = (book: Book): number => [...(tracks.get(book.id)?.values() ?? [])].reduce((sum, t) => sum + t.bytes, 0);
 export function forgetTracks(book: Book): void {
   tracks.delete(book.id);
@@ -57,6 +57,7 @@ export function chapterStatus(book: Book, chapter: number): string | null {
   if (work?.book.id === book.id && work.chapter === chapter) return `Preparing, ${Math.round(work.fraction * 100)}%`;
   if (preparer.has(book.id, chapter)) return 'Waiting its turn';
   const track = trackOf(book, chapter);
+  if (track?.state === 'done' && !track.pieces) return 'Nothing to read';
   if (track?.state === 'done') return `Ready · ${clock(track.seconds)} · ${megabytes(track.bytes)}`;
   return track ? `${Math.round((track.next / Math.max(1, track.units)) * 100)}% prepared` : null;
 }
@@ -106,7 +107,7 @@ export function bookAudio(book: Book): { node: HTMLElement; update: () => void }
   const progress = progressView();
   const problem = h('p', { className: 'bad', role: 'alert' });
   const done = (i: number) => trackOf(book, i)?.state === 'done' || preparer.has(book.id, i);
-  const main = h('button', { className: 'primary', onclick: () => preparer.add(book, nextChapters(book, done)) });
+  const main = h('button', { onclick: () => preparer.add(book, nextChapters(book, done)) });
   const more = h('button', { onclick: () => preparer.add(book, nextChapters(book, done, true)) }, 'Prepare more chapters');
   const stop = h('button', { onclick: () => void preparer.stop() }, 'Stop');
   const hint = h('p', { className: 'quiet' });
@@ -137,6 +138,7 @@ export function bookAudio(book: Book): { node: HTMLElement; update: () => void }
 }
 
 function facts(track: Track): string {
+  if (!track.pieces) return 'There is nothing in this chapter to read, so it is passed over.';
   const { narrator, dialogue } = track.voices;
   return [
     `Read by ${describeVoice(narrator)}${dialogue ? `, with dialogue by ${describeVoice(dialogue)}` : ''}.`,
@@ -147,31 +149,15 @@ function facts(track: Track): string {
 }
 
 /** The audio card on a chapter's page. */
-export function chapterAudio(book: Book, chapter: number): { node: HTMLElement; update: () => void; close: () => void } {
+export function chapterAudio(book: Book, chapter: number, play: () => void, erased: () => void): { node: HTMLElement; update: () => void } {
   const node = card('Audio');
   const progress = progressView();
   let shown = '';
-  let url = '';
-  const close = () => {
-    if (url) URL.revokeObjectURL(url);
-    url = '';
-  };
   const problem = h('p', { className: 'bad', role: 'alert' });
-  const listen = async (track: Track, place: HTMLElement) => {
-    try {
-      const file = await audioOf(book.id, track);
-      close();
-      url = URL.createObjectURL(file);
-      const player = h('audio', { controls: true, preload: 'metadata', src: url });
-      player.addEventListener('error', () => (problem.textContent = `The audio would not play (${player.error?.message || `code ${player.error?.code}`}; ${mimeType(track.codec)}).`));
-      place.replaceWith(player);
-    } catch (error) {
-      problem.textContent = reason(error);
-    }
-  };
   const erase = async (question: string): Promise<boolean> => {
     if (!confirm(question)) return false;
     try {
+      erased();
       await removeTrack(book.id, chapter);
       tracks.get(book.id)?.delete(chapter);
       return true;
@@ -188,13 +174,13 @@ export function chapterAudio(book: Book, chapter: number): { node: HTMLElement; 
     if (state === shown) return;
     shown = state;
     problem.textContent = preparer.problem ?? '';
-    const prepare = (label: string) => h('button', { className: 'primary', onclick: () => preparer.add(book, [chapter]) }, label);
+    const listen = h('button', { className: 'primary', onclick: play }, 'Play this chapter');
+    const prepare = (label: string) => h('button', { onclick: () => preparer.add(book, [chapter]) }, label);
     const rest: Child[] = [h('h2', {}, 'Audio')];
-    if (working) rest.push(progress.node, h('button', { onclick: () => void preparer.stop() }, 'Stop'));
-    else if (preparer.has(book.id, chapter)) rest.push(h('p', {}, 'Waiting its turn.'));
+    if (working) rest.push(listen, progress.node, h('button', { onclick: () => void preparer.stop() }, 'Stop'));
+    else if (preparer.has(book.id, chapter)) rest.push(listen, h('p', {}, 'Waiting its turn.'));
     else if (track?.state === 'done') {
-      const place = h('p', { className: 'quiet' }, 'Opening…');
-      rest.push(place, h('p', { className: 'quiet' }, facts(track)), h('div', { className: 'pair' },
+      rest.push(track.pieces > 0 && listen, h('p', { className: 'quiet' }, facts(track)), h('div', { className: 'pair' },
         h('button', { onclick: async () => {
           if (await erase('Make this chapter again with the voices chosen now? The audio you have will be replaced.')) preparer.add(book, [chapter]);
           update();
@@ -202,15 +188,13 @@ export function chapterAudio(book: Book, chapter: number): { node: HTMLElement; 
         h('button', { className: 'danger', onclick: async () => {
           if (await erase('Delete this chapter’s audio? You can make it again.')) update();
         } }, 'Delete audio')));
-      void listen(track, place);
     } else if (track) {
-      const place = h('button', { onclick: () => void listen(track, place) }, `Listen to the first ${clock(track.seconds)}`);
-      rest.push(h('p', {}, `${chapterStatus(book, chapter)}.`), prepare('Continue'), track.pieces > 0 && place);
-    } else rest.push(h('p', { className: 'quiet' }, KEEP_OPEN), prepare('Prepare this chapter'));
+      rest.push(listen, h('p', {}, `${chapterStatus(book, chapter)}.`), prepare('Continue preparing'));
+    } else rest.push(listen, prepare('Prepare it for later'));
     node.replaceChildren(...rest.filter((c): c is Node => !!c), problem);
   };
   update();
-  return { node, update, close };
+  return { node, update };
 }
 
 /** The list of how to say names. */

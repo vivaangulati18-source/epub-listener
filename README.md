@@ -3,8 +3,8 @@
 A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
 the phone itself: no account, no API key, no server, and books never leave the device.
 
-**Status: phase 4 of 6.** You can shape a narrator, add EPUB books and turn chapters into audio. The real
-player comes next; for now each finished chapter has a simple one.
+**Status: phase 5 of 6.** You can add EPUB books and listen to them. Storage limits and automatic clean-up
+are still to come.
 
 ## Set up on a Chromebook
 
@@ -69,6 +69,7 @@ one do not appear in the other, so do the voice test in one place from start to 
 | Opening EPUBs: zip, chapters, clean text | `src/epub/` |
 | Preparing text: numbers, names, dialogue, pauses | `src/speech/speakable.ts`, `dialogue.ts`, `plan.ts` |
 | Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
+| Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
 | The voice studio (`studio.html`) | `src/studio.ts` |
 | Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
@@ -104,6 +105,15 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - Voices are matched in volume, and the silence between pieces is set by the app, not left to the voice model.
 - **The app must stay open with the screen on while it prepares chapters.** iOS pauses web apps in the background.
 - Names the voice gets wrong can be respelled under Pronunciations.
+
+## Playing
+
+- Everything goes through one ordinary `<audio>` element. A finished chapter is a single file, so it keeps
+  playing with the screen locked without any help from the app.
+- A chapter that is not ready yet starts playing from its first sentences, and changes to the finished file during a pause.
+- The next chapter starts by itself. iOS may refuse this while the phone is locked; the place is kept, and Play carries on.
+- With the phone locked, a chapter that is still being made may stop where the voice had got to.
+- Safari and the Home Screen app keep separate books and places. Pick one and stay with it.
 
 ## The chosen voice
 

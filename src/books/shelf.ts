@@ -3,6 +3,7 @@ import { Epub } from '../epub/book';
 import type { Chapter } from '../epub/book';
 import { BookError } from '../epub/errors';
 import { store } from '../lib/store';
+import { forgetPlace, placeOf } from '../player/places';
 
 export interface ShelfChapter extends Chapter {
   /** Whether it will be read aloud. */
@@ -21,7 +22,7 @@ export interface Book {
   coverSize: number;
   chapters: ShelfChapter[];
   /** Where listening stopped. */
-  place: { chapter: number; fraction: number } | null;
+  place: { chapter: number; seconds: number; fraction: number } | null;
 }
 
 /** Vincent read the phase 1 passage of 325 words in 106 seconds. */
@@ -42,7 +43,7 @@ export function progress(book: Book): number {
 export const bytesUsed = (book: Book): number => book.size + book.coverSize;
 
 export async function listBooks(): Promise<Book[]> {
-  const books = await store.all<Book>('books');
+  const books = (await store.all<Book>('books')).map((book) => ({ ...book, place: placeOf(book.id) }));
   return books.sort((a, b) => Math.max(b.openedAt, b.addedAt) - Math.max(a.openedAt, a.addedAt));
 }
 
@@ -90,6 +91,7 @@ export async function openBook(book: Book): Promise<Epub> {
 /** Take a book off the phone completely. */
 export async function removeBook(id: string): Promise<void> {
   await store.delete('books', id);
+  forgetPlace(id);
   await store.delete('files', IDBKeyRange.bound(`${id}/`, `${id}/\uffff`));
 }
 

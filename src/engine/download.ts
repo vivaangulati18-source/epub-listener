@@ -80,6 +80,14 @@ async function fetchToCache(
   return received;
 }
 
+/** Whether every file of a model is already on this phone. */
+export async function isDownloaded(model: Model): Promise<boolean> {
+  if (!(await caches.has(MODEL_CACHE))) return false;
+  const cache = await caches.open(MODEL_CACHE);
+  for (const file of filesFor(model)) if (!(await cache.match(file.url))) return false;
+  return true;
+}
+
 export const deleteModels = (): Promise<boolean> => caches.delete(MODEL_CACHE);
 
 /** Models other than `keepId` that are taking up space. */
