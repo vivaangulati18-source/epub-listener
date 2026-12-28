@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MODELS } from '../src/engine/models';
 import { Journal, explainEnding } from '../src/bench/journal';
 import type { HourAnswer, Session } from '../src/bench/session';
-import { applyCrash, entries, newSession, preparationDone, rank, recommend, slowdown, topTwo } from '../src/bench/session';
+import { answersOf, applyCrash, entries, newSession, preparationDone, rank, recommend, restoreAnswers, slowdown, topTwo } from '../src/bench/session';
 
 const clip = { key: 'k', parts: 1, samples: 24000, sampleRate: 24000, gain: 1 };
 
@@ -95,5 +95,17 @@ describe('unexpected endings', () => {
     const session = finished({ 'phonon-31m': { speed: 4, natural: 5, hour: 'yes' } });
     applyCrash(session, { modelId: 'phonon-31m', backend: 'wasm', stage: 'speaking' });
     expect(session.models['phonon-31m'].trials).toEqual([expect.objectContaining({ backend: 'wasm', ok: false })]);
+  });
+
+  it('restores the last tap when the full save was cut off, but never from another test', () => {
+    const session = finished({ 'phonon-31m': { speed: 4, natural: 5, hour: 'yes' } });
+    const answers = JSON.parse(JSON.stringify(answersOf(session)));
+    const stale: Session = { ...session, ratings: {} };
+    restoreAnswers(stale, answers);
+    expect(stale.ratings).toEqual(session.ratings);
+    const other: Session = { ...session, startedAt: session.startedAt + 1, ratings: {} };
+    restoreAnswers(other, answers);
+    restoreAnswers(other, null);
+    expect(other.ratings).toEqual({});
   });
 });

@@ -2,7 +2,7 @@ import './style.css';
 import { Journal, explainEnding } from './bench/journal';
 import type { HourAnswer, LongResult, Session } from './bench/session';
 import {
-  TARGET_SPEED, TARGET_START_MS, applyCrash, entries, isRated, newSession, preparationDone, rank, recommend, slowdown, topTwo, voiceName,
+  TARGET_SPEED, TARGET_START_MS, answersOf, applyCrash, entries, isRated, newSession, preparationDone, rank, recommend, restoreAnswers, slowdown, topTwo, voiceName,
 } from './bench/session';
 import { runLong, runModel, type RunHooks } from './bench/runner';
 import { MODELS, filesFor, modelById } from './engine/models';
@@ -30,6 +30,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...
 
 const LOCK_KEY = 'epub-listener.lock';
 const CHOICE_KEY = 'epub-listener.choice';
+const ANSWERS_KEY = 'epub-listener.answers';
 const journal = new Journal();
 const where = isHomeScreen() ? 'Home Screen app' : 'Safari';
 
@@ -42,7 +43,10 @@ let lock: Record<string, LockAnswers> = JSON.parse(localStorage.getItem(LOCK_KEY
 let choice: string | null = localStorage.getItem(CHOICE_KEY);
 
 const save = async () => {
-  if (session) await store.set('state', 'session', session);
+  if (!session) return;
+  // The full save finishes a moment later, and closing the page can cancel it. This one is instant.
+  localStorage.setItem(ANSWERS_KEY, JSON.stringify(answersOf(session)));
+  await store.set('state', 'session', session);
 };
 
 // ---------------------------------------------------------------- running tests
@@ -471,6 +475,7 @@ addEventListener('pageshow', () => journal.update({ closed: false }));
 async function start(): Promise<void> {
   try {
     session = (await store.get<Session>('state', 'session')) ?? null;
+    if (session) restoreAnswers(session, JSON.parse(localStorage.getItem(ANSWERS_KEY) ?? 'null'));
     await checkLastRun();
   } catch (error) {
     failure = `Saved results could not be opened: ${error instanceof Error ? error.message : error}`;

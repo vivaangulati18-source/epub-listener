@@ -112,6 +112,26 @@ export function entries(session: Session): Entry[] {
 }
 
 export const preparationDone = (s: Session): boolean => s.order.every((id) => s.models[id]?.finished);
+/** The user's own answers, small enough to save instantly on every tap. */
+export interface Answers {
+  startedAt: number;
+  ratings: Record<string, Rating>;
+  verdicts: Record<string, HourAnswer>;
+}
+
+export const answersOf = (session: Session): Answers => ({
+  startedAt: session.startedAt,
+  ratings: session.ratings,
+  verdicts: Object.fromEntries(session.long.flatMap((l) => (l.verdict ? [[l.modelId, l.verdict]] : []))),
+});
+
+/** Put back answers that the slower full save may have missed. Answers from another test are ignored. */
+export function restoreAnswers(session: Session, answers: Answers | null): void {
+  if (answers?.startedAt !== session.startedAt) return;
+  session.ratings = answers.ratings;
+  for (const l of session.long) l.verdict = answers.verdicts[l.modelId] ?? l.verdict;
+}
+
 export const isRated = (r?: Rating): boolean => r?.naturalness !== undefined && r.hour !== undefined;
 
 const HOUR_POINTS: Record<HourAnswer, number> = { yes: 5, maybe: 2.5, no: 0 };
