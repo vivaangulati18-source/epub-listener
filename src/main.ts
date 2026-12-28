@@ -2,7 +2,7 @@ import './style.css';
 import { Journal, explainEnding } from './bench/journal';
 import type { HourAnswer, LongResult, Session } from './bench/session';
 import {
-  TARGET_SPEED, TARGET_START_MS, answersOf, applyCrash, entries, isRated, newSession, preparationDone, rank, recommend, restoreAnswers, slowdown, topTwo, voiceName,
+  TARGET_SPEED, TARGET_START_MS, answersOf, applyCrash, entries, isRated, newSession, preparationDone, rank, recommend, restoreAnswers, retryFailed, retryable, slowdown, topTwo, voiceName,
 } from './bench/session';
 import { runLong, runModel, type RunHooks } from './bench/runner';
 import { MODELS, filesFor, modelById } from './engine/models';
@@ -89,6 +89,7 @@ async function run(title: string, work: (hooks: RunHooks) => Promise<void>): Pro
     document.removeEventListener('visibilitychange', onVisibility);
     await (wakeLock as WakeLockSentinel | null)?.release().catch(() => {});
     journal.end();
+    facts = await deviceFacts(); // Storage has changed.
     running = null;
     render();
   }
@@ -124,6 +125,14 @@ async function makeLong(): Promise<void> {
       });
     }
   });
+}
+
+async function tryAgain(): Promise<void> {
+  stopPlayer();
+  retryFailed(session!);
+  await save();
+  await prepare();
+  window.scrollTo(0, 0);
 }
 
 async function startOver(): Promise<void> {
@@ -287,6 +296,7 @@ function listenCard(current: Session): HTMLElement {
 function resultsCard(current: Session): HTMLElement {
   const ranked = rank(current);
   const { text } = recommend(current);
+  const failed = retryable(current);
   const pick = (label: string) => {
     choice = label;
     localStorage.setItem(CHOICE_KEY, label);
@@ -295,6 +305,10 @@ function resultsCard(current: Session): HTMLElement {
   const verdict = (ok: boolean, s: string) => h('span', { className: ok ? 'good' : 'bad' }, `${s} ${ok ? '(meets target)' : '(misses target)'}`);
   return card('3. Results',
     h('p', { className: 'lead' }, text),
+    failed.length > 0 && h('div', { className: 'callout' },
+      h('h3', {}, `${failed.length} ${failed.length === 1 ? 'model' : 'models'} could not be tested`),
+      h('p', {}, `${failed.map((id) => modelById(id).name).join(' and ')} did not finish, so you have not heard ${failed.length === 1 ? 'it' : 'them'} yet. Your other recordings and ratings are kept, and the names are hidden again until you have rated the new voices.`),
+      button('Try again', () => void tryAgain(), 'primary')),
     h('p', { className: 'quiet' }, `The final choice is yours. Targets: at least ${TARGET_SPEED}× real time, and sound within ${TARGET_START_MS / 1000} seconds of pressing play, including loading the model.`),
     current.wentToBackground && h('p', { className: 'quiet' }, 'The app left the screen during the test, so some speeds may be lower than they should be.'),
     ...ranked.map((r) => {
@@ -335,6 +349,7 @@ function longCard(current: Session): HTMLElement {
         ? `It slowed by ${slow.percent}% as the phone warmed up, from ${times(slow.first)} to ${times(slow.last)}.`
         : `No real slowdown: ${times(slow.first)} at the start, ${times(slow.last)} at the end.`),
       h('p', { className: 'quiet' }, `Speed through the recording, about once a minute: ${l.speeds.map((s) => s.toFixed(1)).join(', ')}`),
+      !!l.note && h('p', { className: 'bad' }, `${l.note} This sample was made with ${l.backend === 'webgpu' ? 'WebGPU' : 'WASM'} instead.`),
       l.wentToBackground && h('p', { className: 'quiet' }, 'The app left the screen while this was made, so its speeds are not reliable.'),
       choices('Still comfortable? Could you listen for an hour?', `long-${l.modelId}`, HOUR, l.verdict, (verdict) => {
         l.verdict = verdict;
@@ -476,6 +491,12 @@ async function start(): Promise<void> {
   try {
     session = (await store.get<Session>('state', 'session')) ?? null;
     if (session) restoreAnswers(session, JSON.parse(localStorage.getItem(ANSWERS_KEY) ?? 'null'));
+    if (session?.long.some((l) => !l.speeds.length)) {
+      // An earlier version kept samples in which the model had stopped speaking.
+      session.long = session.long.filter((l) => l.speeds.length);
+      await save();
+      notice = { title: 'Please make the 15-minute samples again', text: 'The last one had less than a minute of speech in it: the voice model stopped speaking and the app did not notice. It checks for that now.' };
+    }
     await checkLastRun();
   } catch (error) {
     failure = `Saved results could not be opened: ${error instanceof Error ? error.message : error}`;

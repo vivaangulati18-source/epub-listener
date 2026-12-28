@@ -69,7 +69,9 @@ one do not appear in the other, so do the voice test in one place from start to 
 | Offline use, and multi-core processing on GitHub Pages | `public/sw.js` |
 
 Each model is loaded by itself in a worker, which is closed before the next one starts. Where WebGPU
-and WebAssembly can both run, both are timed on the same text and the faster one is used. All
+and WebAssembly can both run, both are timed on the same text and the faster one is used. If
+that one stops producing speech, the app says so and uses the other. Downloads carry on after a dropped
+connection. All
 recordings are brought to the same loudness, since louder voices otherwise seem better.
 
 ## Models considered and left out

@@ -53,6 +53,8 @@ export interface LongResult {
   speeds: number[];
   wentToBackground: boolean;
   verdict?: HourAnswer;
+  /** Set when the faster setting failed and another one made this sample. */
+  note?: string;
 }
 
 export interface Session {
@@ -68,6 +70,31 @@ export interface Session {
   wentToBackground: boolean;
   long: LongResult[];
 }
+
+/** Models worth another attempt: they failed for a reason other than being unable to run, or too slow. */
+export const retryable = (session: Session): string[] =>
+  session.order.filter((id) => {
+    const m = session.models[id];
+    return !!m?.error && !m.voices.length && (!m.trials.length || m.trials.some((t) => t.ok && t.speed! >= GIVE_UP_SPEED));
+  });
+
+/** Hide the names again and put the voices still to be made first in the list. Ratings are kept. */
+export function retryFailed(session: Session): void {
+  const again = retryable(session);
+  for (const id of again) {
+    session.models[id].error = undefined;
+    session.models[id].finished = false;
+  }
+  const isNew = (key: string) => again.includes(key.split('/')[0]);
+  session.listening = [...session.listening.filter(isNew), ...session.listening.filter((k) => !isNew(k))];
+  session.revealed = false;
+}
+
+/** People speak at 12 to 20 letters a second. Far less audio than that means words are missing. */
+export const tooShort = (text: string, seconds: number): boolean => seconds < text.length / 50;
+
+/** Slower than this is hopeless, so the full recordings are not made. */
+export const GIVE_UP_SPEED = 0.5;
 
 export function shuffle<T>(items: readonly T[], random: () => number = Math.random): T[] {
   const out = [...items];
@@ -168,7 +195,7 @@ export function topTwo(session: Session): Ranked[] {
   const best = [...ranked.filter((r) => r.fastEnough), ...ranked.filter((r) => !r.fastEnough)].filter(
     (r, i, all) => all.findIndex((x) => x.model.modelId === r.model.modelId) === i,
   );
-  return best.slice(0, 2);
+  return best.slice(0, 2).sort((a, b) => b.score - a.score);
 }
 
 const NATURAL_ENOUGH = 6; // For example 3.5 of 5 with "maybe", or 1 of 5 with "yes".

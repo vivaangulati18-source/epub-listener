@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MODELS } from '../src/engine/models';
 import { Journal, explainEnding } from '../src/bench/journal';
 import type { HourAnswer, Session } from '../src/bench/session';
-import { answersOf, applyCrash, entries, newSession, preparationDone, rank, recommend, restoreAnswers, slowdown, topTwo } from '../src/bench/session';
+import { answersOf, applyCrash, entries, newSession, preparationDone, rank, recommend, restoreAnswers, retryFailed, retryable, slowdown, tooShort, topTwo } from '../src/bench/session';
 
 const clip = { key: 'k', parts: 1, samples: 24000, sampleRate: 24000, gain: 1 };
 
@@ -59,6 +59,30 @@ describe('blind test', () => {
     const session = finished({ 'phonon-31m': { speed: 4, natural: 5, hour: 'yes' }, 'kitten-2-mini': { speed: 3, natural: 4, hour: 'yes' }, 'supertonic-3': { speed: 1, natural: 5, hour: 'yes' } });
     expect(topTwo(session).map((t) => t.model.modelId)).toEqual(['phonon-31m', 'kitten-2-mini']);
   });
+});
+
+it('retries only models that never got a fair chance, and keeps ratings', () => {
+  const session = finished({ 'kitten-2-nano': { speed: 6, natural: 4, hour: 'maybe' } });
+  const lost = session.models['kitten-2-mini'];
+  Object.assign(lost, { trials: [], error: 'Download stopped' });
+  Object.assign(session.models['supertonic-3'], { error: 'It could not run.' }); // Its only setting failed.
+  Object.assign(session.models['kokoro-82m'], { trials: [{ backend: 'wasm', ok: true, speed: 0.3 }], error: 'Too slow' });
+  session.revealed = true;
+  const ratings = structuredClone(session.ratings);
+  expect(retryable(session)).toEqual(['kitten-2-mini']);
+  retryFailed(session);
+  expect(lost).toMatchObject({ finished: false, error: undefined });
+  expect(session.revealed).toBe(false);
+  expect(session.ratings).toEqual(ratings);
+  expect(session.listening.slice(0, 2).sort()).toEqual(['kitten-2-mini/grace', 'kitten-2-mini/vincent']);
+  expect(session.listening).toHaveLength(MODELS.length * 2);
+});
+
+it('notices when words are missing', () => {
+  const text = 'x'.repeat(200);
+  expect(tooShort(text, 11)).toBe(false);
+  expect(tooShort(text, 0)).toBe(true);
+  expect(tooShort(text, 2)).toBe(true);
 });
 
 it('measures slowdown from heat', () => {

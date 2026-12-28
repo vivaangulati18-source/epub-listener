@@ -1,5 +1,6 @@
 import type { Model, ModelFile } from './models';
 import { filesFor } from './models';
+import { resumable } from '../lib/resume';
 
 /** Phonon's own library looks for its files in a cache of this name, so all models share it. */
 export const MODEL_CACHE = 'phonon-tts-v1';
@@ -47,34 +48,34 @@ async function fetchToCache(
   onBytes: (n: number) => void,
   signal?: AbortSignal,
 ): Promise<number> {
-  const response = await fetch(file.url, { signal });
-  if (!response.ok || !response.body) throw new Error(`Download failed (HTTP ${response.status}): ${file.key}`);
   let received = 0;
-  const reader = response.body.getReader();
-  const counted = new ReadableStream<Uint8Array>({
+  let failure: unknown;
+  const bytes = resumable(file.url, file.bytes, { signal });
+  const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) {
-        // Refuse a cut-off file here, before the cache accepts it as complete.
-        if (received !== file.bytes) {
-          controller.error(new Error(`Download was incomplete: ${file.key} (${received} of ${file.bytes} bytes)`));
-        } else controller.close();
-        return;
+      try {
+        const { done, value } = await bytes.next();
+        if (done) return controller.close();
+        received += value.byteLength;
+        onBytes(received);
+        controller.enqueue(value);
+      } catch (error) {
+        failure = error; // Safari replaces it with a bare "Load failed".
+        controller.error(error);
       }
-      received += value.byteLength;
-      onBytes(received);
-      controller.enqueue(value);
     },
-    cancel: (reason) => reader.cancel(reason),
+    cancel: async () => void (await bytes.return(undefined)),
   });
   try {
-    await cache.put(file.url, new Response(counted, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    await cache.put(file.url, new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
   } catch (error) {
     await cache.delete(file.url);
+    if (signal?.aborted) throw signal.reason;
+    if (failure) throw failure;
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
       throw new Error('There is not enough free space on this phone to save the voice model.');
     }
-    throw error;
+    throw new Error(`The voice model could not be saved after ${(received / 1e6).toFixed(1)} MB: ${error instanceof Error ? error.message : error}`);
   }
   return received;
 }

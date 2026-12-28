@@ -9,11 +9,10 @@ import { ClipWriter, deleteClip } from '../lib/clip';
 import { LONG_PASSAGE, SHORT_PASSAGE } from '../passages';
 import type { Journal } from './journal';
 import type { LongResult, ModelResult, Session, Trial, VoiceResult } from './session';
+import { GIVE_UP_SPEED, tooShort } from './session';
 
 const WARM_UP = 'The harbour was quiet, and the boats moved a little on the water.';
 const TRIAL = 'She opened the window and listened. Somewhere below, a door closed, and then the whole house was still.';
-/** Slower than this is hopeless, so the full recordings are not made. */
-const GIVE_UP_SPEED = 0.5;
 const PARAGRAPH_PAUSE_SECONDS = 0.6;
 export const LONG_SECONDS = 15 * 60;
 
@@ -26,6 +25,9 @@ export interface RunHooks {
   onStage: (text: string, fraction: number) => void;
   save: () => Promise<void>;
 }
+
+/** The model ran without an error but left out words. */
+class MissingSpeech extends Error {}
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -53,23 +55,36 @@ export async function runModel(session: Session, modelId: string, hooks: RunHook
       await save();
       await settle();
     }
-    const best = result.trials.filter((t) => t.ok).sort((a, b) => b.speed! - a.speed!)[0];
-    if (!best) throw new Error(result.trials.map((t) => `${t.backend}: ${t.error}`).join(' · ') || 'It could not run.');
-    result.chosen = best.backend;
-    if (best.speed! < GIVE_UP_SPEED) throw new Error(`Too slow on this phone to be useful: ${best.speed!.toFixed(2)}× real time.`);
+    for (;;) {
+      const best = result.trials.filter((t) => t.ok).sort((a, b) => b.speed! - a.speed!)[0];
+      if (!best) throw new Error(result.trials.map((t) => `${t.backend}: ${t.error}`).join(' · ') || 'It could not run.');
+      result.chosen = best.backend;
+      if (best.speed! < GIVE_UP_SPEED) throw new Error(`Too slow on this phone to be useful: ${best.speed!.toFixed(2)}× real time.`);
 
-    journal.begin(modelId, best.backend, 'loading');
-    engine = createEngine(model, best.backend);
-    await engine.load();
-    await drain(engine, WARM_UP, model.voices[0].id, signal);
-    for (const [i, voice] of model.voices.entries()) {
-      if (result.voices.some((v) => v.voiceId === voice.id)) continue;
-      journal.begin(modelId, best.backend, 'speaking');
-      const share = 0.5 / model.voices.length;
-      result.voices.push(
-        await speakShort(engine, modelId, voice.id, signal, (f) => onStage('Recording the passage', 0.5 + (i + f) * share)),
-      );
-      await save();
+      journal.begin(modelId, best.backend, 'loading');
+      engine = createEngine(model, best.backend);
+      await engine.load();
+      await drain(engine, WARM_UP, model.voices[0].id, signal);
+      try {
+        for (const [i, voice] of model.voices.entries()) {
+          if (result.voices.some((v) => v.voiceId === voice.id)) continue;
+          journal.begin(modelId, best.backend, 'speaking');
+          const share = 0.5 / model.voices.length;
+          result.voices.push(
+            await speakShort(engine, modelId, voice.id, signal, (f) => onStage('Recording the passage', 0.5 + (i + f) * share)),
+          );
+          await save();
+        }
+        break;
+      } catch (error) {
+        if (!(error instanceof MissingSpeech)) throw error;
+        // Note the failure where the results show it, and use the next best setting.
+        Object.assign(best, { ok: false, error: error.message });
+        result.voices = [];
+        engine.dispose();
+        engine = null;
+        await settle();
+      }
     }
     result.finished = true;
   } catch (error) {
@@ -120,6 +135,7 @@ async function time(engine: TTSEngine, text: string, voice: string, signal: Abor
     samples += pcm.length;
     meter.add(pcm);
   }
+  if (tooShort(text, samples / engine.sampleRate)) throw new MissingSpeech('It stopped before the end of a sentence.');
   return { meter, firstAudioMs, speed: samples / engine.sampleRate / ((performance.now() - start) / 1000) };
 }
 
@@ -136,6 +152,7 @@ async function speakShort(
   let firstAudioMs = 0;
   for (const [i, paragraph] of SHORT_PASSAGE.entries()) {
     let from = performance.now();
+    const before = spoken;
     for await (const pcm of engine.speak(paragraph, voiceId, { signal, fastStart: i === 0 })) {
       workMs += performance.now() - from;
       firstAudioMs ||= workMs;
@@ -145,6 +162,7 @@ async function speakShort(
       from = performance.now();
     }
     workMs += performance.now() - from;
+    if (tooShort(paragraph, (spoken - before) / engine.sampleRate)) throw new MissingSpeech('It left out part of the passage.');
     await writer.add(pause);
     onProgress((i + 1) / SHORT_PASSAGE.length);
   }
@@ -157,10 +175,28 @@ async function speakShort(
 export async function runLong(
   session: Session, modelId: string, voiceId: string, hooks: RunHooks, targetSeconds = LONG_SECONDS,
 ): Promise<void> {
-  const { journal, signal, onStage, save } = hooks;
-  const model = modelById(modelId);
   const result = session.models[modelId];
-  const backend = result.chosen!;
+  const others = result.trials.filter((t) => t.ok && t.backend !== result.chosen).map((t) => t.backend);
+  let note: string | undefined;
+  for (const backend of [result.chosen!, ...others]) {
+    try {
+      const long = await speakLong(result, voiceId, backend, hooks, targetSeconds);
+      session.long = [...session.long.filter((l) => l.modelId !== modelId), { ...long, note }];
+      await hooks.save();
+      return;
+    } catch (error) {
+      if (hooks.signal.aborted) throw error;
+      note = `${backend === 'webgpu' ? 'WebGPU' : 'WASM'} failed: ${message(error).replace(/\.?$/, '.')}`;
+    }
+  }
+  throw new Error(`${note} No other setting works on this phone.`);
+}
+
+async function speakLong(
+  result: ModelResult, voiceId: string, backend: Backend, { journal, signal, onStage }: RunHooks, targetSeconds: number,
+): Promise<LongResult> {
+  const { modelId } = result;
+  const model = modelById(modelId);
   const key = `long/${modelId}`;
   await deleteClip(key);
   let wentToBackground = false;
@@ -180,10 +216,15 @@ export async function runLong(
     let minuteAudio = 0;
     let minuteWork = 0;
     for (let i = 0; writer.seconds < targetSeconds; i++) {
+      const text = LONG_PASSAGE[i % LONG_PASSAGE.length];
+      const meter = new LoudnessMeter(engine.sampleRate);
+      let spoken = 0;
       let from = performance.now();
-      for await (const pcm of engine.speak(LONG_PASSAGE[i % LONG_PASSAGE.length], voiceId, { signal })) {
+      for await (const pcm of engine.speak(text, voiceId, { signal })) {
         minuteWork += (performance.now() - from) / 1000;
         minuteAudio += pcm.length / engine.sampleRate;
+        spoken += pcm.length;
+        meter.add(pcm);
         await writer.add(pcm);
         from = performance.now();
         if (minuteAudio >= 60) {
@@ -192,6 +233,10 @@ export async function runLong(
         }
       }
       minuteWork += (performance.now() - from) / 1000;
+      const seconds = spoken / engine.sampleRate;
+      if (tooShort(text, seconds) || meter.broken || (seconds > 1 && meter.level < 0.003)) {
+        throw new MissingSpeech(`it stopped speaking ${(writer.seconds / 60).toFixed(1)} minutes in (${seconds.toFixed(1)} s of audio for ${text.length} letters).`);
+      }
       await writer.add(pause);
       const latest = speeds.at(-1);
       onStage(
@@ -199,13 +244,11 @@ export async function runLong(
         Math.min(1, writer.seconds / targetSeconds),
       );
     }
-    const long: LongResult = { modelId, voiceId, backend, clip: await writer.finish(), speeds, wentToBackground };
-    session.long = [...session.long.filter((l) => l.modelId !== modelId), long];
+    return { modelId, voiceId, backend, clip: await writer.finish(), speeds, wentToBackground };
   } finally {
     document.removeEventListener('visibilitychange', onHide);
     engine.dispose();
     journal.end();
-    await save();
     await settle();
   }
 }
