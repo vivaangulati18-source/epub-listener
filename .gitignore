@@ -1,0 +1,15 @@
+node_modules
+dist
+public/runtime
+*.log
+.DS_Store
+
+# Never commit books, generated audio, or secrets
+*.epub
+*.wav
+*.mp3
+*.m4a
+*.opus
+.env*
+# The one exception: the synthetic clip used to test lock screen playback
+!public/lockscreen-test.m4a

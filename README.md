@@ -1,0 +1,110 @@
+# EPUB Listener
+
+A personal web app that will turn EPUB books into audiobooks on an iPhone. The speech is made on
+the phone itself: no account, no API key, no server, and books never leave the device.
+
+**Status: phase 1 of 6.** This version only compares voices, so that the right one can be chosen.
+It cannot open books yet.
+
+## Set up on a Chromebook
+
+1. Turn on Linux: **Settings → About ChromeOS → Developers → Linux development environment → Set up**.
+2. Open the **Terminal** app, choose **penguin**, and install Node.js 22 and Git:
+
+   ```bash
+   sudo apt update && sudo apt install -y git curl
+   ```
+
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs
+   ```
+
+3. Download the project. Replace `YOUR-NAME` and `YOUR-REPO`:
+
+   ```bash
+   git clone https://github.com/YOUR-NAME/YOUR-REPO.git epub-listener && cd epub-listener && npm ci
+   ```
+
+4. Start it, then open the address it prints in Chrome:
+
+   ```bash
+   npm run dev
+   ```
+
+Run the automated tests:
+
+```bash
+npm test
+```
+
+## Publish it
+
+Every push to the `main` branch is tested and published by `.github/workflows/deploy.yml`.
+
+1. On GitHub, open the repository's **Settings → Pages**, and set **Source** to **GitHub Actions**.
+   You only do this once.
+2. Push a change, or open **Actions → Test and publish → Run workflow**.
+3. After a minute or two the app is at `https://YOUR-NAME.github.io/YOUR-REPO/`.
+
+On GitHub's free plan, Pages needs a **public** repository. The code is then visible to anyone, but
+your books, ratings and recordings are not: they are only ever stored on your phone.
+
+## Put it on the iPhone's Home Screen
+
+1. Open the address in **Safari**.
+2. Tap **Share**, then **Add to Home Screen**, then **Add**.
+
+Safari and the Home Screen app keep **separate storage**. Models, recordings and ratings made in
+one do not appear in the other, so do the voice test in one place from start to finish.
+
+## How it works
+
+| Part | Where |
+| --- | --- |
+| The voice models, with exact versions and sizes | `src/engine/models.ts` |
+| `TTSEngine`, the interface every model sits behind | `src/engine/types.ts` |
+| Phonon, through its makers' library | `src/engine/phonon.ts` |
+| Kitten, Kokoro and Supertonic, through ONNX Runtime | `src/engine/onnx.ts`, `onnx.worker.ts` |
+| Test runner, crash detection, scoring | `src/bench/` |
+| Offline use, and multi-core processing on GitHub Pages | `public/sw.js` |
+
+Each model is loaded by itself in a worker, which is closed before the next one starts. Where WebGPU
+and WebAssembly can both run, both are timed on the same text and the faster one is used. All
+recordings are brought to the same loudness, since louder voices otherwise seem better.
+
+## Models considered and left out
+
+Checked in December 2026.
+
+| Model | Why not |
+| --- | --- |
+| Pocket TTS | Phonon builds on it, is about half the size, and streams the same way. |
+| Phonon 40M | Its license is non-commercial, and its download needs a login, which a web page cannot do. |
+| Kitten TTS 0.8 Nano and Mini | Replaced by Kitten TTS 2, which is tested here. |
+| NeuTTS Mini 1 | Small enough (about 80 MB), but its download needs a login and it has its own license. No web version was found. |
+| ZONOS3-Mini, Kitten TTS 2 (1.7B) and larger models | Too large for a web page on a phone (about 490 MB and up). |
+
+## Known limits
+
+- Speech is only made while the app is open with the screen on. iOS pauses web pages in the background.
+- iOS can close a page that uses too much memory, without an error. The app notices on the next launch.
+- Before iOS 27, only Phonon can try WebGPU; Supertonic needs a feature that iOS 27 added. Kokoro and Kitten
+  always use WebAssembly: Kokoro's WebGPU version is 325 MB and is reported to crash iPhone Safari, and
+  Kitten's file has a step that WebGPU cannot do.
+- iOS may delete a website's saved data when space is short.
+- English only.
+
+## Licenses
+
+| Component | License |
+| --- | --- |
+| Phonon 31M model and voices, `phonon-tts` | Apache 2.0; the library is MIT or Apache 2.0 |
+| Kitten TTS 2 Mini and Nano | Apache 2.0 |
+| Kokoro 82M | Apache 2.0 |
+| Supertonic 3 (community-compressed) | OpenRAIL-M: free to use, with a list of banned harmful uses |
+| `uccharan` phonemizer, including misaki and CMU dictionary data | Apache 2.0, BSD-2-Clause |
+| ONNX Runtime Web | MIT |
+
+No GPL phonemizer (espeak-ng) is used. Models are downloaded from Hugging Face to the phone; they are
+not part of this repository. `public/lockscreen-test.m4a` is synthetic speech, made with Kitten TTS 2
+Nano from the original story in `src/passages.ts`.
