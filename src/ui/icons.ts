@@ -20,6 +20,11 @@ export const stopIcon = () => svg(24, solid('M7.5 6h9A1.500 1.500 0 0 1 18 7.500
 export const binIcon = () => svg(24, line('M5 7h14M10 7V4.500h4V7M7 7l.8 12h8.400L17 7M10.500 10.500v5M13.500 10.500v5', 1.7));
 export const plusIcon = () => svg(24, line('M12 5v14M5 12h14'));
 
+export const homeIcon = () => svg(24, solid('M11 3.4a1.6 1.6 0 0 1 2 0l7 5.7a1.6 1.6 0 0 1 .6 1.250V19a1.700 1.700 0 0 1-1.700 1.700H15a.8.8 0 0 1-.8-.8V15a.9.9 0 0 0-.9-.9h-2.600a.9.9 0 0 0-.9.9v4.900a.8.8 0 0 1-.8.8H5.100A1.700 1.700 0 0 1 3.400 19v-8.650a1.600 1.600 0 0 1 .6-1.250Z'));
+export const booksIcon = () => svg(24, solid('M4.200 4h2.600a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4.200a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm6 2.500h2a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V7.500a1 1 0 0 1 1-1Zm5.200-1.700 1.900-.5a1 1 0 0 1 1.220.71l3.200 12.500a1 1 0 0 1-.71 1.210l-1.900.5a1 1 0 0 1-1.220-.71L14.700 6.010a1 1 0 0 1 .7-1.210Z'));
+export const waveIcon = () => svg(24, line('M3.500 10v4M7.750 6.500v11M12 3.500v17M16.250 7.500v9M20.500 10v4'));
+export const gearIcon = () => svg(24, line('M12 3v3M12 18v3M3 12h3M18 12h3M5.640 5.640l2.120 2.120M16.240 16.240l2.120 2.120M5.640 18.360l2.120-2.120M16.240 7.760l2.120-2.120', 3), shape('circle', { cx: 12, cy: 12, r: 5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6 }));
+
 /** A round arrow with the number of seconds inside it. */
 export function skipIcon(seconds: number, forward: boolean): SVGElement {
   const arrow = shape('g', forward ? {} : { transform: 'matrix(-1 0 0 1 48 0)' });

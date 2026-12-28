@@ -49,5 +49,7 @@ export function oldReadingPlaces(): [book: string, place: { chapter: number; blo
 /** Books that have a place, whether or not they are still on the phone. */
 export const placedBooks = (): string[] => Object.keys(load());
 
-/** The book listened to most recently, if any. */
-export const latest = (): string | null => Object.entries(load()).sort((a, b) => b[1].when - a[1].when)[0]?.[0] ?? null;
+/** Books that have a place, the most recent first. */
+export const recent = (): string[] => Object.entries(load()).sort((a, b) => b[1].when - a[1].when).map(([id]) => id);
+/** The book read or listened to most recently, if any. */
+export const latest = (): string | null => recent()[0] ?? null;

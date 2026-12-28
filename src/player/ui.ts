@@ -92,7 +92,7 @@ function situation(): string {
 export const spotOf = (place: Place): Spot | null => (place.block === undefined ? null : { block: place.block, eye: !!place.eye });
 
 /** Start listening, from where the book was left unless a chapter is given. Call this from a tap. */
-export function listen(book: Book, chapter?: number): void {
+export function listen(book: Book, chapter?: number, stay = false): void {
   const { place } = book;
   const first = book.chapters.findIndex((c) => c.include);
   const finished = place?.fraction === 1 && !book.chapters.some((c, i) => i > place.chapter && c.include);
@@ -101,7 +101,7 @@ export function listen(book: Book, chapter?: number): void {
   if (here && !finished) player.play();
   else if (place?.chapter === target && !finished && (place.fraction < 0.995 || place.eye)) player.open(book, target, place.seconds, true, spotOf(place));
   else player.open(book, target);
-  location.hash = '#play';
+  if (!stay) location.hash = '#play';
 }
 
 export const placeText = (book: Book): string => {

@@ -2,9 +2,10 @@ import { keep } from './lib/local';
 import './style.css';
 import { silentWav } from './lib/audio';
 import { SHORT_PASSAGE } from './passages';
-import { backLink, binIcon, pauseIcon, playIcon, stopIcon } from './ui/icons';
+import { binIcon, pauseIcon, playIcon, stopIcon } from './ui/icons';
 import { setUpServiceWorker } from './ui/service-worker';
 import { card, h } from './ui/dom';
+import { tabBar } from './ui/tabs';
 import {
   type Library, type Role, type SavedVoice, assign, findByName, keepVoice, loadLibrary, removeVoice, storeLibrary,
 } from './voice/library';
@@ -334,7 +335,9 @@ function savedCard(): HTMLElement {
 }
 
 const app = document.querySelector<HTMLElement>('#app')!;
-document.body.append(compareBar);
+const tabs = tabBar('./');
+tabs.show('voices');
+document.body.append(compareBar, tabs.node);
 
 /** Save, then refresh what depends on the settings. `whole` also rebuilds the controls. */
 function changed(whole = false): void {
@@ -352,7 +355,7 @@ function render(): void {
   const scrolled = [...app.querySelectorAll('.strip')].map((el) => [el.id, el.scrollLeft] as const);
   updateHero();
   app.replaceChildren(
-    backLink('your books', './'), h('header', { className: 'unseen' }, h('h1', {}, 'Voices')),
+    h('header', { className: 'unseen' }, h('h1', {}, 'Voices')),
     h('div', { className: 'hero' }, h('div', { className: 'ring' }, orb), heroName, heroAbout),
     voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
   for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;

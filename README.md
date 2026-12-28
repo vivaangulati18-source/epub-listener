@@ -106,6 +106,12 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - **The app must stay open with the screen on while it prepares chapters.** iOS pauses web apps in the background.
 - Names the voice gets wrong can be respelled under Pronunciations.
 
+## Screens
+
+- Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Pronunciations and Storage).
+  The bar is hidden in the player and while reading.
+- Voices is a separate page, so opening it stops the book and any chapter being made. Both carry on from where they were.
+
 ## Playing
 
 - Everything goes through one ordinary `<audio>` element. A finished chapter is a single file, so it keeps
