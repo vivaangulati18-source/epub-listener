@@ -23,6 +23,7 @@ export const INKS = {
 };
 /** Lines a second. */
 export const SCROLLS = { off: { label: 'Off', lines: 0 }, slow: { label: 'Slow', lines: 0.3 }, medium: { label: 'Medium', lines: 0.45 }, fast: { label: 'Fast', lines: 0.7 } };
+export const VIEWS = { pages: { label: 'Pages' }, scroll: { label: 'Scroll' } };
 export const SKIPS = [5, 10, 15, 30, 45, 60];
 
 /** The settings that are sliders. */
@@ -41,6 +42,8 @@ export const RANGES = {
 export type Range = keyof typeof RANGES;
 
 export interface Preferences extends Record<Range, number> {
+  /** Pages to turn, or one long page. */
+  view: keyof typeof VIEWS;
   font: keyof typeof FONTS;
   shade: keyof typeof SHADES;
   tint: keyof typeof INKS;
@@ -55,7 +58,7 @@ export interface Preferences extends Record<Range, number> {
 
 export const DEFAULTS: Preferences = {
   size: 19, line: 1.6, gap: 1, margin: 24, ink: 90,
-  font: 'serif', shade: 'charcoal', tint: 'neutral', scroll: 'off',
+  view: 'pages', font: 'serif', shade: 'charcoal', tint: 'neutral', scroll: 'off',
   indent: false, justify: false, follow: true, back: 15, forward: 30,
 };
 /** What “Reset” puts back on the Reading screen. The listening choices are not on it. */
@@ -78,7 +81,7 @@ export function parsePreferences(json: string | null): Preferences {
   };
   return {
     size: range('size'), line: range('line'), gap: range('gap'), margin: range('margin'), ink: range('ink'),
-    font: pick(raw.font, FONTS, DEFAULTS.font), shade: pick(raw.shade, SHADES, DEFAULTS.shade),
+    view: pick(raw.view, VIEWS, DEFAULTS.view), font: pick(raw.font, FONTS, DEFAULTS.font), shade: pick(raw.shade, SHADES, DEFAULTS.shade),
     tint: pick(raw.tint, INKS, DEFAULTS.tint), scroll: pick(raw.scroll, SCROLLS, DEFAULTS.scroll),
     indent: flag(raw.indent, DEFAULTS.indent), justify: flag(raw.justify, DEFAULTS.justify), follow: flag(raw.follow, DEFAULTS.follow),
     back: skip(raw.back, DEFAULTS.back), forward: skip(raw.forward, DEFAULTS.forward),

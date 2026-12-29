@@ -14,11 +14,11 @@ const contrast = (a: number[], b: number[]) => {
 
 describe('reading and listening preferences', () => {
   it('uses the defaults for anything missing or damaged', () => {
-    for (const bad of [null, 'x', 'null', '7', '[]', '{"size":"big","font":"toString","shade":4,"indent":"yes","back":7}']) expect(parsePreferences(bad)).toEqual(DEFAULTS);
+    for (const bad of [null, 'x', 'null', '7', '[]', '{"size":"big","view":1,"font":"toString","shade":4,"indent":"yes","back":7}']) expect(parsePreferences(bad)).toEqual(DEFAULTS);
   });
 
   it('keeps good choices, and holds sliders to their limits', () => {
-    const chosen = { ...DEFAULTS, size: 26, font: 'dyslexic', shade: 'black', tint: 'warm', scroll: 'slow', indent: true, follow: false, back: 30 };
+    const chosen = { ...DEFAULTS, size: 26, view: 'scroll', font: 'dyslexic', shade: 'black', tint: 'warm', scroll: 'slow', indent: true, follow: false, back: 30 };
     expect(parsePreferences(JSON.stringify(chosen))).toEqual(chosen);
     expect(parsePreferences('{"size":900,"line":0}')).toMatchObject({ size: RANGES.size.max, line: RANGES.line.min });
   });

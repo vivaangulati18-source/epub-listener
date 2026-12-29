@@ -69,6 +69,7 @@ in the other, so pick one and stay with it.
 | Preparing text: numbers, names, dialogue, pauses | `src/speech/speakable.ts`, `dialogue.ts`, `plan.ts` |
 | Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
 | Storage: limits, clean-up, settings | `src/storage-ui.ts`, `src/books/room.ts`, `src/settings.ts` |
+| Turning pages, and scrolling | `src/ui/pager.ts`, `src/ui/reading-view.ts` |
 | Reading and listening settings, auto-scroll | `src/preferences.ts`, `src/preferences-ui.ts`, `src/ui/auto-scroll.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
@@ -110,6 +111,8 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 ## Screens
 
 - Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Reading, Listening, Pronunciations and Storage).
+- A chapter is shown as pages to turn, by a swipe or a tap at either side, or as one long page: Settings, Reading, Reading view.
+  A tap in the middle hides the buttons. The page after the last one has the chapter's audio.
 - Tapping a voice, a ready-made mix or a saved voice always opens a window over Voices, with its sample, its controls and saving.
 - The look is always dark: flat neutral greys, one soft blue, serif headings, and a glass bar of tabs. The colours are at the top of `src/style.css`.
 - Reading settings (text size, font, spacing, margins, indent, page shade, text colour and brightness, auto-scroll) apply to

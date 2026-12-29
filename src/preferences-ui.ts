@@ -1,7 +1,7 @@
 /** The Reading and Listening screens, under Settings. */
 import { RATES, chooseRate, player } from './player/ui';
 import {
-  FONTS, INKS, type Preferences, RANGES, type Range, SCROLLS, SHADES, SKIPS, preferences, resetReading, setPreferences,
+  FONTS, INKS, type Preferences, RANGES, type Range, SCROLLS, SHADES, SKIPS, VIEWS, preferences, resetReading, setPreferences,
 } from './preferences';
 import { type Child, h } from './ui/dom';
 
@@ -32,10 +32,13 @@ function toggle(name: 'indent' | 'justify' | 'follow', label: string): HTMLEleme
 }
 
 /** Radio buttons drawn as a segmented control. */
-function segments<K extends 'shade' | 'tint' | 'scroll'>(name: K, label: string, options: Record<Preferences[K], { label: string }>): HTMLElement {
+function segments<K extends 'view' | 'shade' | 'tint' | 'scroll'>(name: K, label: string, options: Record<Preferences[K], { label: string }>, after: () => void = () => {}): HTMLElement {
   return h('fieldset', {}, h('legend', {}, label), h('div', { className: 'options' },
     ...(Object.keys(options) as Preferences[K][]).map((id) => h('label', {},
-      h('input', { type: 'radio', name, checked: preferences()[name] === id, onchange: () => setPreferences({ [name]: id }) }),
+      h('input', { type: 'radio', name, checked: preferences()[name] === id, onchange: () => {
+        setPreferences({ [name]: id });
+        after();
+      } }),
       h('span', {}, options[id].label)))));
 }
 
@@ -46,11 +49,22 @@ function choice(label: string, options: [string | number, string][], value: stri
 }
 
 export function readingScreen(redraw: () => void): Child[] {
+  const scrolling = group('Scrolling',
+    segments('scroll', 'Auto-scroll', SCROLLS),
+    h('p', { className: 'quiet' }, 'Adds a button to each chapter that scrolls the page for you.'));
+  const how = h('p', { className: 'quiet' });
+  const showView = () => {
+    const pages = preferences().view === 'pages';
+    scrolling.hidden = pages;
+    how.textContent = pages ? 'Swipe, or tap the left or right side, to turn the page. Tap the middle to hide the buttons.' : 'Each chapter is one long page.';
+  };
+  showView();
   return [
     title('Reading'),
     h('div', { className: 'sample', role: 'img', 'aria-label': 'How a page will look' }, h('div', { className: 'reading' },
       h('p', {}, 'The lamp was already lit when she reached the top of the stairs, and somebody had left the window open.'),
       h('p', {}, '“You came after all,” he said, and moved his books to make room for her.'))),
+    group('Reading view', segments('view', 'Reading view', VIEWS, showView), how),
     group('Text',
       slider('size', 'Text size', String),
       choice('Font', Object.entries(FONTS).map(([id, font]) => [id, font.label]), preferences().font, (font) => setPreferences({ font: font as Preferences['font'] }))),
@@ -64,9 +78,7 @@ export function readingScreen(redraw: () => void): Child[] {
       segments('shade', 'Page', SHADES),
       segments('tint', 'Text colour', INKS),
       slider('ink', 'Text brightness', (n) => `${n}%`)),
-    group('Scrolling',
-      segments('scroll', 'Auto-scroll', SCROLLS),
-      h('p', { className: 'quiet' }, 'Adds a button to each chapter that scrolls the page for you.')),
+    scrolling,
     h('button', { onclick: () => {
       resetReading();
       redraw();

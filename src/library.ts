@@ -7,7 +7,6 @@ import {
   type Book, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
 } from './books/shelf';
 import { blockNear, blockOf, sharesOf, timeOf } from './books/marks';
-import { blockAt } from './books/reading';
 import type { Block } from './epub/text';
 import { forgetPlace, latest, oldReadingPlaces, placedBooks, recent, savePlace } from './player/places';
 import { fullLength } from './player/player';
@@ -20,6 +19,8 @@ import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
 import { autoScroller } from './ui/auto-scroll';
 import { backLink, booksIcon, playIcon, plusIcon, textIcon } from './ui/icons';
+import { type Pager, pager } from './ui/pager';
+import { type ReadingView, type Spot, scrollView } from './ui/reading-view';
 import { tabBar } from './ui/tabs';
 import { loadLibrary } from './voice/library';
 
@@ -251,8 +252,6 @@ async function remove(book: Book): Promise<void> {
   location.hash = '#library';
 }
 
-/** How far down the screen the paragraph being read is taken to be. */
-const READING_LINE = 80;
 let savePlaceNow: () => void = () => {};
 /** Moves the text along with the voice. */
 let follow: () => void = () => {};
@@ -260,7 +259,7 @@ let follow: () => void = () => {};
 const lengthsOf = (blocks: Block[]): number[] => blocks.map((b) => (b.kind === 'break' ? 0 : b.text.length));
 
 /** Reading by eye moves the one place each book has, and the voice will start from there. */
-function readTo(book: Book, chapter: number, { block, part }: { block: number; part: number }, shares: number[]): void {
+function readTo(book: Book, chapter: number, { block, part }: Spot, shares: number[]): void {
   const track = loadedTrack(book, chapter);
   const share = shares[block] ?? 0;
   const seconds = timeOf(track, block) ?? share * fullLength(book, chapter, track);
@@ -270,15 +269,18 @@ function readTo(book: Book, chapter: number, { block, part }: { block: number; p
   if (player.book === book) player.moveTo(chapter, seconds, block);
 }
 
-/** Go to the place in this chapter's text, then keep it: by the voice while it is playing, and by scrolling when not. */
-function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block[]): void {
+/** Set when a page is turned back into the chapter before, which then opens at its end. */
+let fromBehind = false;
+
+/** Go to the place in this chapter's text, then keep it: by the voice while it is playing, and by hand when not. */
+function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block[], view: ReadingView, paged?: Pager, atEnd = false): void {
   const shares = sharesOf(lengthsOf(blocks));
   const voiced = () => player.playing && player.book === book;
   const here = () => voiced() && player.chapter === chapter;
   const spoken = () => blockOf(player.track, player.seconds);
   const nearly = (fraction: number) => blockNear(shares, fraction);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let from = scrollY;
+  let from = view.position();
   let timer = 0;
   /** Without following, the page still opens where the voice is. */
   let following = preferences().follow || here();
@@ -288,22 +290,28 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
   let marked: Element | undefined;
   let last = -1;
 
-  const pointOf = (at: { block: number; part: number }) => {
-    const { top, height } = text.children[Math.min(at.block, text.children.length - 1)].getBoundingClientRect();
-    return top + at.part * height;
-  };
   const go = (by: number, smooth: boolean) => {
     own = performance.now() + (smooth ? 1200 : 150);
-    scrollTo({ top: scrollY + by, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
-    from = scrollY;
+    view.move(by, smooth && !calm.matches);
+    from = view.position();
   };
+  if (paged) {
+    paged.begin();
+    paged.onshift = () => {
+      own = Math.max(own, performance.now() + 150);
+      from = view.position();
+    };
+  }
 
   const { place } = book;
-  if (text.children.length && place?.chapter === chapter && !here()) {
+  if (atEnd && paged && text.children.length) {
+    go(paged.toEnd(), false);
+    if (!voiced()) readTo(book, chapter, view.reading()!, shares);
+  } else if (text.children.length && place?.chapter === chapter && !here()) {
     const at = place.block !== undefined ? { block: place.block, part: place.part ?? 0 } : blockOf(loadedTrack(book, chapter), place.seconds) ?? nearly(place.fraction);
     if (at.block > 0 || at.part > 0) {
       app.classList.remove('enter'); // Its movement would throw off the measuring.
-      go(pointOf(at) - READING_LINE, false);
+      go(view.toOpen(at), false);
     }
   }
 
@@ -336,14 +344,11 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
     }
     if (!following || player.waiting || document.hidden) return;
     const at = known ?? nearly(player.seconds / Math.max(1, player.length));
-    const point = pointOf(at);
-    if (at.block !== last || point > innerHeight * 0.65) {
-      const first = last < 0;
-      last = at.block;
-      if (first) app.classList.remove('enter');
-      const by = pointOf(at) - innerHeight * 0.25;
-      if (Math.abs(by) > 4) go(by, !first);
-    }
+    const first = last < 0;
+    if (first) app.classList.remove('enter');
+    const by = view.toFollow(at, at.block !== last);
+    last = at.block;
+    if (Math.abs(by) > 4) go(by, !first);
     following = preferences().follow;
   };
 
@@ -351,18 +356,18 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
     clearTimeout(timer);
     timer = 0;
     // Only the reader's own scrolling counts, not opening the page or following the voice.
-    if (!text.isConnected || voiced() || Math.abs(scrollY - from) < 4) return;
-    from = scrollY;
-    const at = blockAt([...text.children].map((el) => el.getBoundingClientRect()), READING_LINE);
+    if (!text.isConnected || voiced() || Math.abs(view.position() - from) < 4) return;
+    from = view.position();
+    const at = view.reading();
     if (at) readTo(book, chapter, at, shares);
     else if (book.place?.chapter === chapter) readTo(book, chapter, { block: 0, part: 0 }, shares);
   };
   text.addEventListener('reading', () => {
     if (performance.now() < own) {
-      from = scrollY;
+      from = view.position();
     } else if (voiced()) {
-      const moved = Math.abs(scrollY - from) >= 4;
-      from = scrollY;
+      const moved = Math.abs(view.position() - from) >= 4;
+      from = view.position();
       if (moved && here() && following && performance.now() > opened + 300) {
         following = false;
         follow();
@@ -370,7 +375,7 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
     } else timer ||= window.setTimeout(savePlaceNow, 400);
   });
   // A finger on the page takes over at once, even while the app is moving it.
-  for (const type of ['touchmove', 'wheel']) text.addEventListener(type, () => {
+  for (const type of ['touchmove', 'wheel']) (paged?.node ?? text).addEventListener(type, () => {
     own = 0;
   }, { passive: true });
   follow();
@@ -382,7 +387,30 @@ document.addEventListener('visibilitychange', () => document.hidden && savePlace
 
 function chapterScreen(book: Book, index: number): Child[] {
   const chapter = book.chapters[index];
+  const atEnd = fromBehind;
+  fromBehind = false;
+  const audio = chapterAudio(book, index, () => listen(book, index), () => player.forget(book, index));
   const text = h('div', { className: 'reading' }, h('p', { className: 'quiet' }, 'Opening…'));
+  const leaveFor = (to: number) => {
+    savePlaceNow(); // First, so that it cannot overwrite the new place afterwards.
+    // Someone reading this chapter is now reading that one.
+    if (book.place?.chapter === index && !(player.playing && player.book === book)) readTo(book, to, { block: 0, part: 0 }, [0]);
+  };
+  const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button', onclick: () => leaveFor(to) }, label);
+  const steps = h('div', { className: 'pair' }, step(index - 1, 'Previous') || h('span'), step(index + 1, 'Next'));
+  const title = header(chapter.title);
+  const paged = preferences().view === 'pages' ? pager({
+    title, text,
+    end: h('div', { className: 'after' }, h('p', { className: 'quiet center' }, book.chapters[index + 1] ? 'End of chapter' : 'End of the book'), steps, audio.node),
+    beyond: (direction) => {
+      const to = index + direction;
+      if (!book.chapters[to]) return;
+      leaveFor(to);
+      fromBehind = direction < 0;
+      location.replace(`#book/${book.id}/${to}`); // So that going back leaves the book, and not page by page.
+    },
+    onmiddle: () => document.documentElement.classList.toggle('bare'),
+  }) : undefined;
   void openBook(book).then((epub) => epub.text(chapter)).then(
     (blocks) => {
       const plain = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -390,15 +418,14 @@ function chapterScreen(book: Book, index: number): Child[] {
         b.kind === 'break' ? h('p', { className: 'scene', 'aria-label': 'Scene break' }, '• • •') : h(b.kind === 'heading' ? 'h3' : 'p', {}, b.text)));
       // The title is at the top of the screen already. The place is counted in paragraphs, so it stays, unseen.
       if (blocks[0]?.kind === 'heading' && plain(blocks[0].text) === plain(chapter.title)) text.children[0].classList.add('unseen');
-      if (text.isConnected) keepPlace(book, index, text, blocks);
+      if (text.isConnected) keepPlace(book, index, text, blocks, paged ?? scrollView(text), paged, atEnd);
     },
     (error) => text.replaceChildren(h('p', { className: 'bad' }, reason(error))),
   );
-  const audio = chapterAudio(book, index, () => listen(book, index), () => player.forget(book, index));
   // Starts the voice without leaving the text. The bar at the bottom takes over from there.
   const play = h('button', { className: 'round', 'aria-label': 'Listen to this chapter', onclick: () => listen(book, index, true) }, playIcon());
   const { lines } = SCROLLS[preferences().scroll];
-  const scroller = lines > 0 ? autoScroller(text, () => lines * parseFloat(getComputedStyle(text).lineHeight)) : null;
+  const scroller = lines > 0 && !paged ? autoScroller(text, () => lines * parseFloat(getComputedStyle(text).lineHeight)) : null;
   const voiced = () => player.playing && player.book === book && player.chapter === index;
   live = () => {
     play.hidden = player.book === book && player.chapter === index;
@@ -408,18 +435,10 @@ function chapterScreen(book: Book, index: number): Child[] {
   };
   live();
   setLive(audio.update);
-  const step = (to: number, label: string) => !!book.chapters[to] && h('a', { href: `#book/${book.id}/${to}`, className: 'button', onclick: () => {
-    savePlaceNow(); // First, so that it cannot overwrite the new place afterwards.
-    // Someone reading this chapter is now reading that one.
-    if (book.place?.chapter === index && !(player.playing && player.book === book)) readTo(book, to, { block: 0, part: 0 }, [0]);
-  } }, label);
   return [
     h('div', { className: 'bar' }, backLink(book.title, `#book/${book.id}`), h('div', { className: 'tools' },
       h('a', { className: 'round', href: '#reading', 'aria-label': 'Reading settings' }, textIcon()), scroller?.node, play)),
-    header(chapter.title),
-    h('div', { className: 'page' }, text),
-    h('div', { className: 'pair' }, step(index - 1, 'Previous') || h('span'), step(index + 1, 'Next')),
-    audio.node,
+    ...(paged ? [paged.node, paged.folio] : [title, h('div', { className: 'page' }, text), steps, audio.node]),
   ];
 }
 
@@ -485,6 +504,8 @@ function render(): void {
   const screen = studio ? [studioScreen(() => player.playing && player.pause())] : hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : hash === '#reading' ? [back(), ...readingScreen(render)] : hash === '#listening' ? [back(), ...listeningScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : hash === '#library' ? shelfScreen() : hash === '#settings' ? settingsScreen() : homeScreen();
   const reader = !!book && !!index && !!book.chapters[Number(index)];
   document.documentElement.classList.toggle('reader', reader);
+  document.documentElement.classList.toggle('paged', reader && preferences().view === 'pages');
+  if (!reader) document.documentElement.classList.remove('bare');
   tabs.show(reader || hash === '#play' && player.book ? null : hash === '#library' || book ? 'library' : studio ? 'voices' : /^#(settings|reading|listening|words|storage)$/.test(hash) ? 'settings' : 'home');
   document.documentElement.classList.toggle('now', hash === '#play' && !!player.book);
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));

@@ -212,6 +212,27 @@ button:has(> svg + span), .current button { display: flex; align-items: center; 
 .reading p { text-indent: var(--read-indent); }
 .reading h3 { font-size: 1.15em; line-height: 1.35; text-align: start; }
 .reading .scene { text-align: center; text-indent: 0; margin-block: max(1em, var(--read-gap)); }
+/* Pages to turn. Every column is as wide as the screen, less the margins, so each one is a page. */
+.paged { --foot: calc(env(safe-area-inset-bottom) * 0.8 + 2.4rem); overflow: hidden; }
+.paged:has(.mini:not([hidden])) { --foot: calc(0.75rem + env(safe-area-inset-bottom) * 0.6 + 62px + 2.4rem); }
+.paged main { padding-bottom: 0; }
+.pager {
+  position: fixed; inset: calc(env(safe-area-inset-top) + 0.75rem + 48px + 0.75rem) 0 var(--foot); max-width: 40rem; margin: 0 auto; outline: none;
+  overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x pinch-zoom;
+}
+.pager::-webkit-scrollbar { display: none; }
+.flow { height: 100%; margin: 0 var(--read-margin); column-width: 100vw; column-gap: calc(var(--read-margin) * 2); column-fill: auto; }
+.pager i { position: absolute; top: 0; width: 100%; height: 1px; pointer-events: none; scroll-snap-align: start; scroll-snap-stop: always; }
+.flow header { padding: 0 0 1.75rem; }
+.flow .unseen { display: none; }
+.flow h3 { break-after: avoid; break-inside: avoid; }
+.after { break-before: column; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-top: 1rem; }
+.folio { position: fixed; inset: auto 0 calc(var(--foot) - 1.9rem); text-align: center; font-size: 0.8rem; color: var(--quiet); font-variant-numeric: tabular-nums; pointer-events: none; }
+.paged .bar, .folio { transition: opacity 0.25s; }
+.bare .bar, .bare .folio { opacity: 0; }
+.bare .bar > * { pointer-events: none; }
+.paged .follow { bottom: calc(var(--foot) + 0.5rem); }
+
 /* A page in small, which stays above the settings that change it. They pass out of sight behind it, but the title does not. */
 main:has(> .sample) > header { position: relative; z-index: 3; }
 main:has(> .sample) > .back { z-index: 4; }
