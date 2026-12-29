@@ -1,21 +1,18 @@
-/** The Voices screen. It is built once and kept, so that samples and choices last while the app is open. */
+/** The Voices screen, and the window that opens over it for the voice that is tapped. */
 import { keep } from './lib/local';
 import { preparer } from './audio-ui';
 import { silentWav } from './lib/audio';
 import { SHORT_PASSAGE } from './passages';
-import { binIcon, pauseIcon, playIcon, stopIcon } from './ui/icons';
+import { binIcon, closeIcon, pauseIcon, playIcon, stopIcon } from './ui/icons';
 import { card, h } from './ui/dom';
 import {
   type Library, type Role, type SavedVoice, assign, findByName, keepVoice, loadLibrary, removeVoice, storeLibrary,
 } from './voice/library';
 import { PreviewMaker } from './voice/preview';
 import {
-  LIMITS, PLAIN, PRESETS, VOICES, type VoiceSettings, clean, describePace, describePause, describeVoice,
-  describeWarmth, sameSettings, voiceLabel,
+  LIMITS, PLAIN, PRESETS, VOICES, type VoiceSettings, describePace, describePause, describeVoice,
+  describeWarmth, voiceLabel,
 } from './voice/settings';
-
-type Slot = 'A' | 'B';
-const SLOTS: Slot[] = ['A', 'B'];
 
 const PASSAGES = {
   story: { label: 'Story', text: [SHORT_PASSAGE[0], SHORT_PASSAGE[8]].join('\n') },
@@ -25,17 +22,22 @@ const PASSAGES = {
 const MAX_TEXT = 1200;
 
 interface Draft {
-  A: VoiceSettings;
-  B: VoiceSettings;
-  editing: Slot;
   passage: keyof typeof PASSAGES;
   text: string;
+}
+/** What the window is open for. */
+interface Opened {
+  title: string;
+  /** The name to save it under again, for one of the user's own. */
+  own: string;
+  settings: VoiceSettings;
 }
 
 // ---------------------------------------------------------------- what is on screen
 
 const DRAFT_KEY = 'epub-listener.studio';
 const draft: Draft = loadDraft();
+let opened: Opened = { title: '', own: '', settings: { ...PLAIN } };
 let library: Library = loadLibrary();
 let message = '';
 
@@ -45,10 +47,7 @@ function loadDraft(): Draft {
     raw = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}');
   } catch { /* Damaged: use the defaults. */ }
   return {
-    A: clean(raw.A),
-    B: raw.B ? clean(raw.B) : { ...PRESETS[0].settings },
-    editing: raw.editing === 'B' ? 'B' : 'A',
-    passage: raw.passage && raw.passage in PASSAGES ? raw.passage : 'story',
+    passage: raw.passage && Object.hasOwn(PASSAGES, raw.passage) ? raw.passage : 'story',
     text: typeof raw.text === 'string' ? raw.text.slice(0, MAX_TEXT) : '',
   };
 }
@@ -61,11 +60,7 @@ function setLibrary(next: Library): void {
 
 const currentText = () => (draft.passage === 'own' ? draft.text.trim() : PASSAGES[draft.passage].text);
 
-/** The name a set of settings goes by, if it matches a saved voice or a preset exactly. */
-const nameOf = (s: VoiceSettings): string =>
-  library.voices.find((v) => sameSettings(v.settings, s))?.name ?? PRESETS.find((p) => sameSettings(p.settings, s))?.name ?? 'New voice';
-
-// ---------------------------------------------------------------- playing A and B
+// ---------------------------------------------------------------- the sample
 
 const maker = new PreviewMaker(preparer.voicebox);
 /** Called just before a sample is heard, so that the book can make way. */
@@ -73,28 +68,15 @@ let onsample: () => void = () => {};
 const player = h('audio', { preload: 'auto' });
 const status = h('p', { className: 'status', role: 'status' });
 const bar = h('progress', { max: 1, 'aria-label': 'Progress' });
-const slots = h('div', { className: 'options', role: 'group', 'aria-label': 'Version' }, ...SLOTS.map((slot) =>
-  h('button', { id: `slot-${slot}`, 'aria-label': `Version ${slot}`, onclick: () => show(slot) }, slot)));
-const playButton = h('button', { className: 'small-play', onclick: () => void press(draft.editing) });
-export const compareBar = h('div', { className: 'compare', hidden: true, role: 'region', 'aria-label': 'Listen' }, slots, status, playButton, bar);
+const playLabel = h('span', {});
+const playButton = h('button', { className: 'primary', onclick: () => void press() }, playIcon(), playLabel);
 
-/** Work on the other version. If one is playing, carry on from the same place with the other. */
-function show(slot: Slot): void {
-  if (draft.editing === slot) return;
-  const listening = !!making || !player.paused;
-  draft.editing = slot;
-  saveDraft();
-  render();
-  if (listening) void press(slot);
-  else updateBar();
-}
+/** What the player holds: exactly what it sounded like. */
+let loaded: { sound: string; text: string; url: string } | null = null;
+let making: AbortController | null = null;
 
-/** What the player holds: which slot, and exactly what it sounded like. */
-let loaded: { slot: Slot; sound: string; text: string; url: string } | null = null;
-let making: { slot: Slot; controller: AbortController } | null = null;
-
-const soundOf = (slot: Slot) => `${PreviewMaker.key(currentText(), draft[slot])}|${describeWarmth(draft[slot].warmth)}`;
-const isLoaded = (slot: Slot) => loaded?.slot === slot && loaded.sound === soundOf(slot);
+const soundNow = () => `${PreviewMaker.key(currentText(), opened.settings)}|${describeWarmth(opened.settings.warmth)}`;
+const isLoaded = () => loaded?.sound === soundNow();
 
 /** iOS only lets a player start by itself later if a tap has started it once. */
 let unlocked = false;
@@ -106,55 +88,54 @@ function unlock(): void {
   player.src = url;
   player.play().catch(() => {}).finally(() => URL.revokeObjectURL(url));
 }
-async function press(slot: Slot): Promise<void> {
+async function press(): Promise<void> {
   message = '';
   if (making) {
-    const same = making.slot === slot;
-    making.controller.abort();
+    making.abort(); // A second tap means "stop".
     making = null;
-    if (same) return updateBar(); // A second tap means "stop".
+    return updateSample();
   }
-  if (isLoaded(slot)) {
+  if (isLoaded()) {
     if (player.paused) await start();
     else player.pause();
-    return updateBar();
+    return updateSample();
   }
   const text = currentText();
   if (!text) {
     message = 'Paste some text first.';
-    return updateBar();
+    return updateSample();
   }
   unlock();
-  const sound = soundOf(slot);
+  const sound = soundNow();
   const controller = new AbortController();
-  making = { slot, controller };
-  updateBar();
+  making = controller;
+  updateSample();
   try {
-    const blob = await maker.make(text, draft[slot], controller.signal, (stage, fraction) => {
-      if (making?.controller !== controller) return;
+    const blob = await maker.make(text, opened.settings, controller.signal, (stage, fraction) => {
+      if (making !== controller) return;
       status.textContent = `${stage}…`;
       bar.value = fraction;
     });
     if (controller.signal.aborted) return;
     void preparer.warm(); // Lets go of the voice's memory after a while.
-    // Another version of the same words carries on from the same place.
+    // The same words, adjusted, carry on from the same place.
     const place = loaded?.text === text && !player.ended && player.duration ? player.currentTime / player.duration : 0;
     const old = loaded?.url;
     const url = URL.createObjectURL(blob);
-    loaded = { slot, sound, text, url };
+    loaded = { sound, text, url };
     player.src = url;
     if (old) URL.revokeObjectURL(old);
     if (place > 0) {
       await new Promise((resolve) => player.addEventListener('loadedmetadata', resolve, { once: true }));
       player.currentTime = place * player.duration;
     }
-    if (making?.controller === controller) making = null;
+    if (making === controller) making = null;
     await start();
   } catch (error) {
     if (!controller.signal.aborted) message = error instanceof Error ? error.message : String(error);
   } finally {
-    if (making?.controller === controller) making = null;
-    updateBar();
+    if (making === controller) making = null;
+    updateSample();
   }
 }
 
@@ -170,27 +151,24 @@ async function start(): Promise<void> {
 }
 
 let drawn = '';
-function updateBar(): void {
-  const slot = draft.editing;
-  const busy = !!making;
-  const sounding = isLoaded(slot) && !player.paused;
-  for (const button of slots.children) button.setAttribute('aria-pressed', String(button.id === `slot-${slot}`));
-  const state = busy ? 'Stop' : sounding ? 'Pause' : 'Play';
+function updateSample(): void {
+  const sounding = isLoaded() && !player.paused;
+  const state = making ? 'Stop' : sounding ? 'Pause' : 'Play sample';
   if (state !== drawn) {
     drawn = state;
-    playButton.replaceChildren(busy ? stopIcon() : sounding ? pauseIcon() : playIcon());
-    playButton.setAttribute('aria-label', state);
+    playButton.firstElementChild!.replaceWith(making ? stopIcon() : sounding ? pauseIcon() : playIcon());
+    playLabel.textContent = state;
   }
-  orb.className = busy ? 'orb making' : sounding ? 'orb sounding' : 'orb';
-  bar.hidden = !busy && !loaded;
-  if (busy) return;
-  status.textContent = message || nameOf(draft[slot]);
+  orb.className = making ? 'orb making' : sounding ? 'orb sounding' : 'orb';
+  bar.hidden = !making && !isLoaded();
+  if (making) return;
+  status.textContent = message;
   followPlayer();
 }
 function followPlayer(): void {
   if (!making) bar.value = player.duration ? player.currentTime / player.duration : 0;
 }
-for (const event of ['play', 'pause', 'ended']) player.addEventListener(event, updateBar);
+for (const event of ['play', 'pause', 'ended']) player.addEventListener(event, updateSample);
 player.addEventListener('timeupdate', followPlayer);
 
 // ---------------------------------------------------------------- sections
@@ -201,10 +179,10 @@ const COLORS: Record<string, [string, string]> = {
   iris: ['#8fc0c4', '#3c6165'], serena: ['#9dbd9f', '#47634a'], eleanor: ['#a3a8b3', '#484c56'], martha: ['#bfa995', '#5f5044'], edith: ['#c4b3bd', '#655663'],
 };
 const orb = h('div', { className: 'orb', 'aria-hidden': 'true' });
-const heroName = h('h2', {});
+const heroName = h('h2', { id: 'voice-title', tabIndex: -1, autofocus: true });
 const heroMix = h('p', { className: 'quiet' });
 function updateHero(): void {
-  const s = draft[draft.editing];
+  const s = opened.settings;
   const second = s.blend && s.mix > 0 ? s.blend : s.voice;
   const set = (name: string, value: string) => orb.style.setProperty(name, value);
   set('--a', COLORS[s.voice][0]);
@@ -212,7 +190,7 @@ function updateHero(): void {
   set('--c', COLORS[second][0]);
   set('--d', COLORS[second][1]);
   set('--mix', `${Math.round((s.blend ? 1 - s.mix : 0.5) * 100)}%`);
-  heroName.textContent = nameOf(s);
+  heroName.textContent = opened.title;
   const made = describeVoice(s);
   heroMix.textContent = made === heroName.textContent ? '' : made; // Which voices it is made from, unless the name says so already.
 }
@@ -240,32 +218,10 @@ function passageCard(): HTMLElement {
     }));
 }
 
-function presetRow(): HTMLElement {
-  const settings = draft[draft.editing];
-  return h('div', { id: 'presets', className: 'strip', role: 'group', 'aria-label': 'Presets' }, ...PRESETS.map((p, i) =>
-    h('button', { id: `preset-${i}`, 'aria-pressed': String(sameSettings(p.settings, settings)), onclick: () => {
-      draft[draft.editing] = { ...p.settings };
-      changed(true);
-    } }, p.name)));
-}
-
-function voiceRow(): HTMLElement {
-  const settings = draft[draft.editing];
-  return h('div', { id: 'voices', className: 'strip people', role: 'group', 'aria-label': 'Voice' }, ...VOICES.map((v) => {
-    const dot = h('span', { className: 'dot', 'aria-hidden': 'true' });
-    dot.style.background = `radial-gradient(circle at 35% 28%, ${COLORS[v.id][0]}, ${COLORS[v.id][1]})`;
-    return h('button', { id: `voice-${v.id}`, 'aria-pressed': String(settings.voice === v.id), onclick: () => {
-      settings.voice = v.id;
-      if (settings.blend === v.id) settings.blend = null;
-      changed(true);
-    } }, dot, v.name);
-  }));
-}
-
 type Dial = 'mix' | 'pace' | 'pause' | 'warmth';
 
 function slider(name: Dial, label: string, describe: (value: number) => string): HTMLElement {
-  const settings = draft[draft.editing];
+  const { settings } = opened;
   const value = h('output', { htmlFor: name }, describe(settings[name]));
   const input = h('input', { type: 'range', id: name, ...LIMITS[name], 'aria-valuetext': describe(settings[name]) });
   const fill = () => input.style.setProperty('--done', `${((input.valueAsNumber - LIMITS[name].min) / (LIMITS[name].max - LIMITS[name].min)) * 100}%`);
@@ -273,8 +229,8 @@ function slider(name: Dial, label: string, describe: (value: number) => string):
   input.value = String(settings[name]);
   fill();
   input.addEventListener('input', () => {
-    draft[draft.editing][name] = Math.round(Number(input.value) * 100) / 100;
-    value.textContent = describe(draft[draft.editing][name]);
+    settings[name] = Math.round(Number(input.value) * 100) / 100;
+    value.textContent = describe(settings[name]);
     input.setAttribute('aria-valuetext', value.textContent);
     fill();
     changed();
@@ -283,7 +239,7 @@ function slider(name: Dial, label: string, describe: (value: number) => string):
 }
 
 function adjustCard(): HTMLElement {
-  const settings = draft[draft.editing];
+  const { settings } = opened;
   const blend = h('select', { id: 'blend', onchange: () => {
     settings.blend = blend.value || null;
     if (settings.blend && settings.mix === 0) settings.mix = PLAIN.mix;
@@ -293,29 +249,43 @@ function adjustCard(): HTMLElement {
   return h('section', { 'aria-label': 'Adjust' },
     h('label', { className: 'choice' }, h('span', {}, 'Blend'), blend),
     settings.blend && slider('mix', voiceLabel(settings.blend), (mix) => `${Math.round(mix * 100)}%`),
-    slider('pace', 'Pace', describePace), slider('pause', 'Pauses', describePause), slider('warmth', 'Warmth', describeWarmth),
-    saveForm(settings));
+    slider('pace', 'Pace', describePace), slider('pause', 'Pauses', describePause), slider('warmth', 'Warmth', describeWarmth));
 }
 
-function saveForm(settings: VoiceSettings): HTMLElement {
-  const name = h('input', { type: 'text', id: 'save-name', maxLength: 30, autocomplete: 'off', placeholder: 'Name this voice', 'aria-label': 'Name this voice', enterKeyHint: 'done' });
-  return h('form', { className: 'save', onsubmit: (e: Event) => {
+function saveCard(): HTMLElement {
+  const name = h('input', { type: 'text', id: 'save-name', maxLength: 30, autocomplete: 'off', value: opened.own, placeholder: 'Name this voice', 'aria-label': 'Name this voice', enterKeyHint: 'done' });
+  return card('Save to my voices', h('form', { className: 'save', onsubmit: (e: Event) => {
     e.preventDefault();
     const wanted = name.value.trim();
     if (!wanted) return name.focus();
     if (findByName(library, wanted) && !confirm(`Replace “${wanted}”?`)) return;
-    setLibrary(keepVoice(library, wanted, settings, crypto.randomUUID()));
-    name.blur();
-    changed(true);
+    setLibrary(keepVoice(library, wanted, opened.settings, crypto.randomUUID()));
+    sheet.close();
     document.querySelector('#saved')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  } }, name, h('button', { type: 'submit' }, 'Save'));
+  } }, name, h('button', { type: 'submit' }, 'Save')));
+}
+
+// ---------------------------------------------------------------- the screen behind
+
+function allCard(): HTMLElement {
+  return card('All voices', h('div', { className: 'people' }, ...VOICES.map((v) => {
+    const dot = h('span', { className: 'dot', 'aria-hidden': 'true' });
+    dot.style.background = `radial-gradient(circle at 35% 28%, ${COLORS[v.id][0]}, ${COLORS[v.id][1]})`;
+    return h('button', { id: `voice-${v.id}`, 'aria-haspopup': 'dialog', onclick: () => open({ title: v.name, own: '', settings: { ...PLAIN, voice: v.id } }) }, dot, v.name);
+  })));
+}
+
+function presetCard(): HTMLElement {
+  return card('Ready-made', h('ul', { className: 'saved' }, ...PRESETS.map((p, i) => h('li', {},
+    h('button', { id: `preset-${i}`, className: 'row', 'aria-haspopup': 'dialog', onclick: () => open({ title: p.name, own: '', settings: { ...p.settings } }) },
+      h('span', {}, p.name), h('small', {}, describeVoice(p.settings)))))));
 }
 
 function savedCard(): HTMLElement {
   const role = (kind: Role, label: string) => {
     const select = h('select', { id: kind, onchange: () => {
       setLibrary(select.value ? assign(library, kind, select.value) : { ...library, [kind]: null });
-      changed(true);
+      render();
     } }, kind === 'dialogue' && h('option', { value: '' }, 'Same as narrator'), ...library.voices.map((v) => h('option', { value: v.id }, v.name)));
     select.value = library[kind] ?? '';
     return h('label', { className: 'choice' }, h('span', {}, label), select);
@@ -323,66 +293,91 @@ function savedCard(): HTMLElement {
   const el = card('My voices',
     library.voices.length > 0 && role('narrator', 'Narrator'), library.voices.length > 0 && role('dialogue', 'Dialogue'),
     h('ul', { className: 'saved' }, ...library.voices.map((voice: SavedVoice) => h('li', {},
-      h('button', { id: `open-${voice.id}`, className: 'row', onclick: () => {
-        draft[draft.editing] = { ...voice.settings };
-        changed(true);
-        scrollTo({ top: 0, behavior: 'smooth' });
-      } }, h('span', {}, voice.name), h('small', {}, describeVoice(voice.settings))),
+      h('button', { id: `open-${voice.id}`, className: 'row', 'aria-haspopup': 'dialog', onclick: () => open({ title: voice.name, own: voice.name, settings: { ...voice.settings } }) }, h('span', {}, voice.name), h('small', {}, describeVoice(voice.settings))),
       h('button', { id: `delete-${voice.id}`, className: 'bin', 'aria-label': `Delete ${voice.name}`, onclick: () => {
         if (!confirm(`Delete “${voice.name}”?`)) return;
         setLibrary(removeVoice(library, voice.id));
-        changed(true);
+        render();
       } }, binIcon())))));
   el.id = 'saved';
   return el;
 }
 
 const root = h('div', { className: 'studio' });
+function render(): void {
+  const focus = document.activeElement?.id;
+  root.replaceChildren(h('header', {}, h('h1', { tabIndex: -1 }, 'Voices')), allCard(), presetCard(), savedCard());
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+}
 
-/** Save, then refresh what depends on the settings. `whole` also rebuilds the controls. */
+// ---------------------------------------------------------------- the window
+
+const controls = h('div', { className: 'studio' });
+const body = h('div', { className: 'sheet-body' }, h('div', { className: 'hero' }, orb, heroName, heroMix), controls);
+const sheet = h('dialog', { className: 'sheet', 'aria-labelledby': 'voice-title' },
+  h('button', { className: 'round close', 'aria-label': 'Close', onclick: () => sheet.close() }, closeIcon()),
+  body,
+  h('div', { className: 'sheet-foot' }, status, bar, playButton));
+// A tap on the dark part around the window.
+sheet.addEventListener('click', (event) => event.target === sheet && sheet.close());
+sheet.addEventListener('close', () => {
+  hushStudio();
+  render();
+});
+document.body.append(sheet);
+
+function open(voice: Opened): void {
+  opened = voice;
+  message = !self.crossOriginIsolated && import.meta.env.PROD ? 'Samples will be slow. Close the app fully and open it again.' : '';
+  // A different voice starts its sample from the beginning.
+  if (loaded) URL.revokeObjectURL(loaded.url);
+  loaded = null;
+  drawControls();
+  updateSample();
+  sheet.showModal();
+  body.scrollTop = 0;
+}
+
+function drawControls(): void {
+  const focus = document.activeElement?.id;
+  const { scrollTop } = body;
+  // Kept, because the window is drawn again when a choice adds or removes a control.
+  const name = controls.querySelector<HTMLInputElement>('#save-name')?.value;
+  updateHero();
+  controls.replaceChildren(adjustCard(), passageCard(), saveCard());
+  if (sheet.open && name !== undefined) controls.querySelector<HTMLInputElement>('#save-name')!.value = name;
+  body.scrollTop = scrollTop;
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+}
+
+/** Refresh what depends on the settings. `whole` also rebuilds the controls. */
 function changed(whole = false): void {
   saveDraft();
   message = '';
   // What is playing no longer matches. Play then carries on from the same place with the new sound.
-  if (loaded && !player.paused && !isLoaded(draft.editing)) player.pause();
-  if (whole) render();
+  if (loaded && !player.paused && !isLoaded()) player.pause();
+  if (whole) drawControls();
   else updateHero();
-  updateBar();
-}
-
-function render(): void {
-  const focus = document.activeElement?.id;
-  const scrolled = [...root.querySelectorAll('.strip')].map((el) => [el.id, el.scrollLeft] as const);
-  updateHero();
-  root.replaceChildren(
-    h('header', { className: 'unseen' }, h('h1', { tabIndex: -1 }, 'Voices')),
-    h('div', { className: 'hero' }, orb, heroName, heroMix),
-    voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
-  for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;
-  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  updateSample();
 }
 
 /** The screen, with the voices as they are now: a book's page can change who reads. */
 export function studioScreen(beforeSample: () => void): HTMLElement {
   onsample = beforeSample;
   library = loadLibrary();
-  if (!self.crossOriginIsolated && import.meta.env.PROD) message = 'Samples will be slow. Close the app fully and open it again.';
   render();
-  updateBar();
   return root;
 }
 
-/** Call once it is on the screen. */
-export function showChosen(): void {
-  const chosen = root.querySelector<HTMLElement>('.people [aria-pressed="true"]');
-  if (chosen) chosen.parentElement!.scrollLeft = chosen.offsetLeft - chosen.parentElement!.clientWidth / 2 + chosen.offsetWidth / 2;
-}
-
-/** Stop any sample: the user has left, or the book is playing again. */
+/** Stop any sample: the window has closed, or the book is playing again. */
 export function hushStudio(): void {
-  making?.controller.abort();
+  making?.abort();
   making = null;
   player.pause();
-  updateBar();
+  updateSample();
+}
+/** The user has gone to another screen. */
+export function leaveStudio(): void {
+  if (sheet.open) sheet.close();
 }
 export const sampleSounding = (): boolean => !!loaded && !player.paused;

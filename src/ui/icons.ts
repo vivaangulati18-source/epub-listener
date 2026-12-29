@@ -18,6 +18,7 @@ export const playIcon = () => svg(24, solid('M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5
 export const pauseIcon = () => svg(24, solid('M7 4h2a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 9 20H7a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 7 4Zm8 0h2a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20h-2a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15 4Z'));
 export const stopIcon = () => svg(24, solid('M7.5 6h9A1.500 1.500 0 0 1 18 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 6 16.500v-9A1.500 1.500 0 0 1 7.500 6Z'));
 export const binIcon = () => svg(24, line('M5 7h14M10 7V4.500h4V7M7 7l.8 12h8.400L17 7M10.500 10.500v5M13.500 10.500v5', 1.7));
+export const closeIcon = () => svg(24, line('M6.500 6.500l11 11M17.500 6.500l-11 11'));
 export const plusIcon = () => svg(24, line('M12 5v14M5 12h14'));
 
 export const textIcon = () => svg(24, line('M2.500 18.500 7.500 6l5 12.500M4.300 14.200h6.400', 2), line('M21.500 12.500v6M21.500 15.500a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 2));

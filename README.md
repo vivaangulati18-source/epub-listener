@@ -72,7 +72,7 @@ in the other, so pick one and stay with it.
 | Reading and listening settings, auto-scroll | `src/preferences.ts`, `src/preferences-ui.ts`, `src/ui/auto-scroll.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
-| The Voices screen | `src/studio.ts` |
+| The Voices screen and its window | `src/studio.ts` |
 | Voice settings and presets, saved voices | `src/voice/settings.ts`, `library.ts` |
 | Pauses and tone, applied while audio is made | `src/voice/pauses.ts`, `tone.ts` |
 | The voice test from phase 1 (`test.html`) | `src/test-page.ts`, `src/bench/` |
@@ -110,6 +110,7 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 ## Screens
 
 - Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Reading, Listening, Pronunciations and Storage).
+- Tapping a voice, a ready-made mix or a saved voice always opens a window over Voices, with its sample, its controls and saving.
 - The look is always dark: flat neutral greys, one soft blue, serif headings, and a glass bar of tabs. The colours are at the top of `src/style.css`.
 - Reading settings (text size, font, spacing, margins, indent, page shade, text colour and brightness, auto-scroll) apply to
   chapters only. The “Aa” button in a chapter opens them too.

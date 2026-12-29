@@ -14,7 +14,7 @@ import { fullLength } from './player/player';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen, spotOf } from './player/ui';
 import { SCROLLS, applyPreferences, preferences } from './preferences';
 import { listeningScreen, readingScreen } from './preferences-ui';
-import { compareBar, hushStudio, sampleSounding, showChosen, studioScreen } from './studio';
+import { hushStudio, leaveStudio, sampleSounding, studioScreen } from './studio';
 import { setShelf, storageScreen, tidyFinished } from './storage-ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
@@ -430,8 +430,8 @@ const scrolls = new Map<string, number>();
 
 const mini = miniPlayer();
 const tabs = tabBar();
-document.body.append(mini.node, compareBar, tabs.node);
-/** Home shows the current book already, and Voices has a bar of its own, so there it is only needed while the book plays. */
+document.body.append(mini.node, tabs.node);
+/** Home shows the current book already, and Voices is for trying voices out, so there it is only needed while the book plays. */
 const drawMini = () => mini.update(location.hash === '#play' || ['', '#studio'].includes(location.hash) && !player.playing, () => cover(player.book!));
 /** Keeps the player's screen, the small bar and the lock screen up to date. */
 let deck: () => void = () => {};
@@ -481,15 +481,13 @@ function render(): void {
   const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
   const book = books.find((b) => b.id === id);
   const studio = hash === '#studio';
-  if (!studio && !compareBar.hidden) hushStudio();
-  compareBar.hidden = !studio;
+  if (!studio) leaveStudio();
   const screen = studio ? [studioScreen(() => player.playing && player.pause())] : hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : hash === '#reading' ? [back(), ...readingScreen(render)] : hash === '#listening' ? [back(), ...listeningScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : hash === '#library' ? shelfScreen() : hash === '#settings' ? settingsScreen() : homeScreen();
   const reader = !!book && !!index && !!book.chapters[Number(index)];
   document.documentElement.classList.toggle('reader', reader);
   tabs.show(reader || hash === '#play' && player.book ? null : hash === '#library' || book ? 'library' : studio ? 'voices' : /^#(settings|reading|listening|words|storage)$/.test(hash) ? 'settings' : 'home');
   document.documentElement.classList.toggle('now', hash === '#play' && !!player.book);
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
-  if (studio) showChosen();
   refreshPlayer();
   app.classList.toggle('enter', shown !== hash);
   if (shown === hash) return;
