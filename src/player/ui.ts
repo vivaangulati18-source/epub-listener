@@ -219,8 +219,9 @@ export function miniPlayer(): { node: HTMLElement; update: (hidden: boolean, cov
     node.hidden = hidden || !book;
     if (!book || node.hidden) return;
     play.update();
-    if (cover && shown !== book.id) {
-      shown = book.id;
+    const look = `${book.id}/${book.editedAt ?? ''}`;
+    if (cover && shown !== look) {
+      shown = look;
       art.replaceChildren(cover());
     }
     const said = situation();
@@ -237,7 +238,7 @@ export function describe(coverUrl: string | undefined): void {
   const session = navigator.mediaSession;
   const { book, chapter } = player;
   if (!session || !book) return;
-  const key = `${book.id}/${chapter}/${coverUrl}`;
+  const key = `${book.id}/${chapter}/${coverUrl}/${book.title}`;
   if (key !== described) {
     described = key;
     session.metadata = new MediaMetadata({

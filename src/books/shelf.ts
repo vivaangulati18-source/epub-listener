@@ -22,6 +22,11 @@ export interface Book {
   size: number;
   coverSize: number;
   chapters: ShelfChapter[];
+  /** The title in the file, once the user has given the book another one. */
+  fileTitle?: string;
+  /** The cover is one the user chose. */
+  ownCover?: boolean;
+  editedAt?: number;
   /** Where listening stopped. */
   place: Place | null;
 }
@@ -48,6 +53,8 @@ export async function listBooks(): Promise<Book[]> {
   return books.sort((a, b) => Math.max(b.openedAt, b.addedAt) - Math.max(a.openedAt, a.addedAt));
 }
 
+export const titleInFile = (book: Book): string => book.fileTitle ?? book.title;
+
 export const saveBook = (book: Book) => store.set('books', book.id, book);
 export const coverOf = (id: string) => store.get<Blob>('files', `${id}/cover`);
 
@@ -57,7 +64,7 @@ export async function importBook(
 ): Promise<Book> {
   onProgress('Opening', 0);
   const epub = await Epub.open(file);
-  const twin = existing.find((b) => b.size === file.size && b.title === epub.title && b.author === epub.author);
+  const twin = existing.find((b) => b.size === file.size && titleInFile(b) === epub.title && b.author === epub.author);
   if (twin) {
     if (await openBook(twin).then(() => true, () => false)) throw new BookError(`“${twin.title}” is already in your library.`);
     // iOS cleared the file but not the rest. Put it back, and keep the place and the chosen chapters.
@@ -95,6 +102,27 @@ export async function openBook(book: Book): Promise<Epub> {
   return Epub.open(file);
 }
 
+/** Give a book another title, and another cover if there is one. An empty title brings back the one in the file. */
+export async function editBook(book: Book, title: string, cover?: { picture: Blob | null; own: boolean }): Promise<void> {
+  const original = titleInFile(book);
+  const name = title.replace(/\s+/g, ' ').trim() || original;
+  const edited: Book = { ...book, title: name, fileTitle: name === original ? undefined : original, editedAt: Date.now() };
+  if (cover) {
+    edited.coverSize = cover.picture?.size ?? 0;
+    edited.ownCover = cover.own;
+    if (cover.picture) await store.set('files', `${book.id}/cover`, cover.picture);
+    else await store.delete('files', `${book.id}/cover`);
+  }
+  await saveBook(edited);
+  Object.assign(book, edited, { place: book.place }); // The player and others hold on to this same object.
+}
+
+/** The cover that came with the book. */
+export const originalCover = async (book: Book): Promise<Blob | null> => {
+  const cover = await (await openBook(book)).cover();
+  return cover && shrink(cover);
+};
+
 /** Take a book off the phone completely. */
 export async function removeBook(id: string): Promise<void> {
   await store.delete('books', id);
@@ -103,7 +131,7 @@ export async function removeBook(id: string): Promise<void> {
 }
 
 /** A cover small enough for the library. Redrawing it also leaves behind anything hidden in the file. */
-async function shrink(cover: Blob): Promise<Blob | null> {
+export async function shrink(cover: Blob): Promise<Blob | null> {
   const picture = await createImageBitmap(cover);
   try {
     const scale = Math.min(1, 480 / picture.width, 720 / picture.height);

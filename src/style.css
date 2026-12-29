@@ -371,6 +371,10 @@ html:has(.sheet[open]) { overflow: hidden; }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 1.5rem 1rem; display: grid; align-content: start; gap: 1.5rem; }
 .sheet-foot { display: grid; gap: 0.6rem; padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); text-align: center; }
 .sheet-foot button svg { width: 20px; height: 20px; }
+.edit-cover { display: grid; place-items: center; height: 230px; }
+.edit-cover .cover { max-width: 80%; max-height: 230px; border-radius: 8px; }
+.edit-buttons { display: flex; justify-content: center; gap: 0.75rem; }
+#edit-heading { font-size: 1.5rem; line-height: 48px; margin-top: -0.5rem; }
 .sheet .status:empty { display: none; }
 .passage { white-space: pre-line; }
 .status { font-size: 0.9rem; }

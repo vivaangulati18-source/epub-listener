@@ -9,6 +9,7 @@ import {
 import { blockNear, blockOf, sharesOf, timeOf } from './books/marks';
 import type { Block } from './epub/text';
 import { forgetPlace, latest, oldReadingPlaces, placedBooks, recent, savePlace } from './player/places';
+import { editWindow } from './edit-book';
 import { fullLength } from './player/player';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen, spotOf } from './player/ui';
 import { SCROLLS, applyPreferences, preferences } from './preferences';
@@ -18,7 +19,7 @@ import { setShelf, storageScreen, tidyFinished } from './storage-ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
 import { autoScroller } from './ui/auto-scroll';
-import { backLink, booksIcon, playIcon, plusIcon, textIcon } from './ui/icons';
+import { backLink, booksIcon, pencilIcon, playIcon, plusIcon, textIcon } from './ui/icons';
 import { type Pager, pager } from './ui/pager';
 import { type ReadingView, type Spot, scrollView } from './ui/reading-view';
 import { tabBar } from './ui/tabs';
@@ -87,6 +88,15 @@ async function loadCover(book: Book): Promise<void> {
   if (!book.coverSize || covers.has(book.id)) return;
   const blob = await coverOf(book.id).catch(() => undefined);
   if (blob) covers.set(book.id, URL.createObjectURL(blob));
+}
+
+/** Show a book's new title and cover everywhere. */
+async function recover(book: Book): Promise<void> {
+  const old = covers.get(book.id);
+  covers.delete(book.id);
+  await loadCover(book);
+  render();
+  if (old) URL.revokeObjectURL(old); // Not before nothing shows it any more.
 }
 
 function cover(book: Book): HTMLElement {
@@ -197,7 +207,8 @@ function bookScreen(book: Book): Child[] {
   if (needsVoice(book)) void preparer.warm();
   const foreign = book.language && !['en', 'eng', 'und', 'mul'].includes(book.language);
   return [
-    backLink('your library', '#library'),
+    h('div', { className: 'bar' }, backLink('your library', '#library'),
+      h('button', { className: 'round', 'aria-label': 'Edit title and cover', onclick: () => editWindow(book, covers.get(book.id), () => recover(book)) }, pencilIcon())),
     h('div', { className: 'about' },
       cover(book),
       h('div', {}, h('h1', { tabIndex: -1 }, book.title), !!book.author && h('p', {}, book.author), where),
