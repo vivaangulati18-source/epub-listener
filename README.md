@@ -69,6 +69,7 @@ in the other, so pick one and stay with it.
 | Preparing text: numbers, names, dialogue, pauses | `src/speech/speakable.ts`, `dialogue.ts`, `plan.ts` |
 | Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
 | Storage: limits, clean-up, settings | `src/storage-ui.ts`, `src/books/room.ts`, `src/settings.ts` |
+| Reading and listening settings, auto-scroll | `src/preferences.ts`, `src/preferences-ui.ts`, `src/ui/auto-scroll.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
 | The Voices screen | `src/studio.ts` |
@@ -108,7 +109,10 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 
 ## Screens
 
-- Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Pronunciations and Storage).
+- Four tabs: Home (the current book and the ones waiting), Library, Voices and Settings (Reading, Listening, Pronunciations and Storage).
+- The look is always dark: flat neutral greys, one soft blue, and serif headings. The colours are at the top of `src/style.css`.
+- Reading settings (text size, font, spacing, margins, indent, page shade, text colour and brightness, auto-scroll) apply to
+  chapters only. The “Aa” button in a chapter opens them too.
   The bar is hidden in the player and while reading.
 - A book keeps playing on every screen. Playing a sample under Voices pauses it. Samples and chapters share one
   copy of the voice and take turns, so chapters are still being made meanwhile.

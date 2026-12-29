@@ -197,8 +197,8 @@ player.addEventListener('timeupdate', followPlayer);
 
 /** Two colours for each voice, so that a blend can be seen as well as heard. */
 const COLORS: Record<string, [string, string]> = {
-  vincent: ['#f2a66f', '#8c2f1b'], otis: ['#d9603f', '#4a1020'], danny: ['#ffd07a', '#c25a1e'], max: ['#ff8a5c', '#b3202a'], grace: ['#f7c9b4', '#b5615a'],
-  iris: ['#e6a4b8', '#74284f'], serena: ['#e9d3a6', '#8d6a3a'], eleanor: ['#b88aa6', '#3f1c3a'], martha: ['#d8a27c', '#5c3a28'], edith: ['#f3ddd0', '#a1766a'],
+  vincent: ['#8fb3d9', '#3f5c7d'], otis: ['#7f8fb5', '#363f5e'], danny: ['#c9b98a', '#6b5f3f'], max: ['#c99a8c', '#6d4740'], grace: ['#b9a6c9', '#5a4a6b'],
+  iris: ['#8fc0c4', '#3c6165'], serena: ['#9dbd9f', '#47634a'], eleanor: ['#a3a8b3', '#484c56'], martha: ['#bfa995', '#5f5044'], edith: ['#c4b3bd', '#655663'],
 };
 const orb = h('div', { className: 'orb', 'aria-hidden': 'true' });
 const heroName = h('h2', {});
@@ -356,7 +356,7 @@ function render(): void {
   updateHero();
   root.replaceChildren(
     h('header', { className: 'unseen' }, h('h1', { tabIndex: -1 }, 'Voices')),
-    h('div', { className: 'hero' }, h('div', { className: 'ring' }, orb), heroName, heroAbout),
+    h('div', { className: 'hero' }, orb, heroName, heroAbout),
     voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
   for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });

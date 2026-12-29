@@ -1,3 +1,4 @@
+import '@fontsource/opendyslexic/latin-400.css';
 import './style.css';
 import {
   bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, loadedTrack, preparer, reason, setLive, wordsScreen,
@@ -11,11 +12,14 @@ import type { Block } from './epub/text';
 import { forgetPlace, latest, oldReadingPlaces, placedBooks, recent, savePlace } from './player/places';
 import { fullLength } from './player/player';
 import { describe, listen, miniPlayer, needsVoice, placeText, playLabel, player, playerScreen, spotOf } from './player/ui';
+import { SCROLLS, applyPreferences, preferences } from './preferences';
+import { listeningScreen, readingScreen } from './preferences-ui';
 import { compareBar, hushStudio, sampleSounding, showChosen, studioScreen } from './studio';
 import { setShelf, storageScreen, tidyFinished } from './storage-ui';
 import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
-import { backLink, playIcon, plusIcon } from './ui/icons';
+import { autoScroller } from './ui/auto-scroll';
+import { backLink, booksIcon, playIcon, plusIcon, textIcon } from './ui/icons';
 import { tabBar } from './ui/tabs';
 import { loadLibrary } from './voice/library';
 
@@ -89,7 +93,7 @@ function cover(book: Book): HTMLElement {
   if (url) return h('img', { className: 'cover', src: url, alt: '' });
   const blank = h('div', { className: 'cover blank', 'aria-hidden': 'true' }, h('span', {}, book.title.slice(0, 40)));
   // Its own colour, always the same for the same title.
-  const hues = [4, 12, 20, 28, 36, 330, 344, 356];
+  const hues = [170, 185, 195, 205, 215, 225, 235, 250];
   blank.style.setProperty('--hue', String(hues[[...book.title].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7) % hues.length]));
   return blank;
 }
@@ -107,7 +111,7 @@ function news(): Child[] {
     busy
       ? card(`Adding ${busy.name}`, stage, bar)
       : ready && !books.length && h('section', { className: 'welcome' },
-          h('img', { src: 'icon-192.png', alt: '' }),
+          booksIcon(), h('p', { className: 'quiet' }, 'Your EPUB books will appear here.'),
           h('button', { className: 'primary', onclick: () => picker.click() }, 'Add a book')),
   ];
 }
@@ -157,7 +161,7 @@ function shelfScreen(): Child[] {
 
 const settingsScreen = (): Child[] => [
   header('Settings'),
-  h('nav', { className: 'menu', 'aria-label': 'Settings' }, h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
+  h('nav', { className: 'menu', 'aria-label': 'Settings' }, h('a', { href: '#reading' }, 'Reading'), h('a', { href: '#listening' }, 'Listening'), h('a', { href: '#words' }, 'Pronunciations'), h('a', { href: '#storage' }, 'Storage')),
 ];
 
 function bookScreen(book: Book): Child[] {
@@ -276,7 +280,8 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let from = scrollY;
   let timer = 0;
-  let following = true;
+  /** Without following, the page still opens where the voice is. */
+  let following = preferences().follow || here();
   /** Until then, the page is being moved by the app and not by hand. */
   let own = 0;
   const opened = performance.now();
@@ -323,9 +328,9 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
       marked = mark;
     }
     text.classList.toggle('voiced', !!mark);
-    resume.hidden = !here() || following;
+    resume.hidden = !here() || following || !preferences().follow;
     if (!here()) {
-      following = true; // Play starts it again.
+      following = preferences().follow; // Play starts it again.
       last = -1;
       return;
     }
@@ -339,6 +344,7 @@ function keepPlace(book: Book, chapter: number, text: HTMLElement, blocks: Block
       const by = pointOf(at) - innerHeight * 0.25;
       if (Math.abs(by) > 4) go(by, !first);
     }
+    following = preferences().follow;
   };
 
   savePlaceNow = () => {
@@ -391,8 +397,14 @@ function chapterScreen(book: Book, index: number): Child[] {
   const audio = chapterAudio(book, index, () => listen(book, index), () => player.forget(book, index));
   // Starts the voice without leaving the text. The bar at the bottom takes over from there.
   const play = h('button', { className: 'round', 'aria-label': 'Listen to this chapter', onclick: () => listen(book, index, true) }, playIcon());
+  const { lines } = SCROLLS[preferences().scroll];
+  const scroller = lines > 0 ? autoScroller(text, () => lines * parseFloat(getComputedStyle(text).lineHeight)) : null;
+  const voiced = () => player.playing && player.book === book && player.chapter === index;
   live = () => {
     play.hidden = player.book === book && player.chapter === index;
+    if (!scroller) return;
+    scroller.node.hidden = voiced(); // The voice moves the page itself.
+    if (voiced()) scroller.stop();
   };
   live();
   setLive(audio.update);
@@ -402,7 +414,8 @@ function chapterScreen(book: Book, index: number): Child[] {
     if (book.place?.chapter === index && !(player.playing && player.book === book)) readTo(book, to, { block: 0, part: 0 }, [0]);
   } }, label);
   return [
-    h('div', { className: 'bar' }, backLink(book.title, `#book/${book.id}`), play),
+    h('div', { className: 'bar' }, backLink(book.title, `#book/${book.id}`), h('div', { className: 'tools' },
+      h('a', { className: 'round', href: '#reading', 'aria-label': 'Reading settings' }, textIcon()), scroller?.node, play)),
     header(chapter.title),
     h('div', { className: 'page' }, text),
     h('div', { className: 'pair' }, step(index - 1, 'Previous') || h('span'), step(index + 1, 'Next')),
@@ -445,9 +458,7 @@ function playScreen(book: Book): Child[] {
   const screen = playerScreen(book, cover(book));
   deck = screen.update;
   setLive(screen.update);
-  const url = covers.get(book.id);
-  const backdrop = h('div', { className: 'backdrop', 'aria-hidden': 'true' }, !!url && h('img', { src: url, alt: '' }));
-  return [backdrop, ...screen.nodes];
+  return screen.nodes;
 }
 
 const back = () => backLink('Settings', '#settings', goBack);
@@ -472,10 +483,10 @@ function render(): void {
   const studio = hash === '#studio';
   if (!studio && !compareBar.hidden) hushStudio();
   compareBar.hidden = !studio;
-  const screen = studio ? [studioScreen(() => player.playing && player.pause())] : hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : hash === '#library' ? shelfScreen() : hash === '#settings' ? settingsScreen() : homeScreen();
+  const screen = studio ? [studioScreen(() => player.playing && player.pause())] : hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : hash === '#reading' ? [back(), ...readingScreen(render)] : hash === '#listening' ? [back(), ...listeningScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : hash === '#library' ? shelfScreen() : hash === '#settings' ? settingsScreen() : homeScreen();
   const reader = !!book && !!index && !!book.chapters[Number(index)];
   document.documentElement.classList.toggle('reader', reader);
-  tabs.show(reader || hash === '#play' && player.book ? null : hash === '#library' || book ? 'library' : studio ? 'voices' : /^#(settings|words|storage)$/.test(hash) ? 'settings' : 'home');
+  tabs.show(reader || hash === '#play' && player.book ? null : hash === '#library' || book ? 'library' : studio ? 'voices' : /^#(settings|reading|listening|words|storage)$/.test(hash) ? 'settings' : 'home');
   document.documentElement.classList.toggle('now', hash === '#play' && !!player.book);
   app.replaceChildren(...screen.filter((x): x is Node | string => !!x));
   if (studio) showChosen();
@@ -497,6 +508,7 @@ document.body.append(picker);
 history.scrollRestoration = 'manual';
 
 async function begin(): Promise<void> {
+  applyPreferences();
   render();
   try {
     books = await listBooks();

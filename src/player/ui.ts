@@ -6,13 +6,12 @@ import { type Book, openBook } from '../books/shelf';
 import { LostAudio, audioOf } from '../books/tracks';
 import { type Child, card, h } from '../ui/dom';
 import { backLink, pauseIcon, playIcon, skipIcon } from '../ui/icons';
+import { preferences } from '../preferences';
 import { savePlace } from './places';
 import { type Place, Player, type Spot, fullLength } from './player';
 
-const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const RATE_KEY = 'epub-listener.rate';
-const BACK = 15;
-const FORWARD = 30;
 
 const audio = h('audio', { preload: 'auto', id: 'player' });
 document.body.append(audio);
@@ -58,6 +57,10 @@ export const player = new Player({
 });
 const savedRate = Number(localStorage.getItem(RATE_KEY));
 if (RATES.includes(savedRate)) player.setRate(savedRate);
+export function chooseRate(rate: number): void {
+  player.setRate(rate);
+  keep(RATE_KEY, String(rate));
+}
 
 /** 1:02:03 */
 function time(seconds: number): string {
@@ -127,10 +130,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
     player.seek(seek.valueAsNumber);
   });
 
-  const speed = h('select', { onchange: () => {
-    player.setRate(Number(speed.value));
-    keep(RATE_KEY, speed.value);
-  } }, ...RATES.map((r) => h('option', { value: r }, `${r}×`)));
+  const speed = h('select', { onchange: () => chooseRate(Number(speed.value)) }, ...RATES.map((r) => h('option', { value: r }, `${r}×`)));
   const sleep = h('select', { onchange: () => player.setSleep(sleep.value === 'chapter' ? 'chapter' : Number(sleep.value) || null) },
     h('option', { value: '' }, 'Off'), ...[5, 10, 15, 30, 45, 60].map((m) => h('option', { value: m }, `${m} minutes`)), h('option', { value: 'chapter' }, 'End of chapter'));
   const text = h('a', { className: 'button' }, 'Read along');
@@ -148,14 +148,15 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   });
   const list = card('Chapters', h('div', { className: 'rows' }, ...rows.map((r) => r.button)));
 
+  const { back, forward } = preferences();
   const deck = h('section', { className: 'deck' },
     h('div', { className: 'art' }, cover),
     h('div', { className: 'titles' }, title, h('p', { className: 'quiet' }, book.title)),
     h('div', {}, seek, h('div', { className: 'times' }, now, left)),
     h('div', { className: 'controls' },
-      h('button', { className: 'jump', 'aria-label': `Back ${BACK} seconds`, onclick: () => player.skip(-BACK) }, skipIcon(BACK, false)),
+      h('button', { className: 'jump', 'aria-label': `Back ${back} seconds`, onclick: () => player.skip(-back) }, skipIcon(back, false)),
       play.node,
-      h('button', { className: 'jump', 'aria-label': `Forward ${FORWARD} seconds`, onclick: () => player.skip(FORWARD) }, skipIcon(FORWARD, true))),
+      h('button', { className: 'jump', 'aria-label': `Forward ${forward} seconds`, onclick: () => player.skip(forward) }, skipIcon(forward, true))),
     status,
     h('div', { className: 'pair pills' },
       h('label', {}, 'Speed', speed), h('label', {}, 'Sleep', sleep)),
@@ -263,8 +264,8 @@ const handle = (action: MediaSessionAction, run: (details: MediaSessionActionDet
 };
 handle('play', () => player.play());
 handle('pause', () => player.pause());
-handle('seekbackward', () => player.skip(-BACK));
-handle('seekforward', () => player.skip(FORWARD));
+handle('seekbackward', () => player.skip(-preferences().back));
+handle('seekforward', () => player.skip(preferences().forward));
 handle('seekto', ({ seekTime }) => seekTime !== undefined && player.seek(document.hidden ? Math.max(player.offset, seekTime) : seekTime));
 
 document.addEventListener('visibilitychange', () => document.hidden && player.hiding());
