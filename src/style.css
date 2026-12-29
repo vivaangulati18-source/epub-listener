@@ -14,8 +14,9 @@
   --good: var(--accent);
   --bad: #e5a09a;
   --serif: ui-serif, "New York", Georgia, serif;
-  /* The height of the bar of tabs. */
-  --tabs: calc(58px + env(safe-area-inset-bottom) * 0.8);
+  /* The bar of tabs, and the space under it. */
+  --under-tabs: calc(0.6rem + env(safe-area-inset-bottom) * 0.6);
+  --tabs: calc(64px + var(--under-tabs));
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   font: 17px/1.47 -apple-system, system-ui, sans-serif;
   letter-spacing: -0.011em;
@@ -146,6 +147,7 @@ section .menu { padding: 0; border-radius: 0; margin-bottom: -0.6rem; }
 .shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 1.25rem; padding: 0.25rem; }
 .shelf .stand { aspect-ratio: 2 / 3; margin-bottom: 0.7rem; }
 .shelf .stand .cover { max-width: 100%; max-height: 100%; }
+.shelf .stand .blank { width: 100%; }
 .book { display: block; color: inherit; text-decoration: none; transition: transform 0.25s var(--ease), opacity 0.2s; }
 .stand { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: end; justify-items: start; }
 .about-book { min-width: 0; }
@@ -275,13 +277,32 @@ main:has(> .sample) > .back { z-index: 4; }
 
 /* The four main screens */
 .tabs {
-  position: fixed; inset: auto 0 0; z-index: 5; height: var(--tabs); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start;
-  padding: 0 max(0.75rem, env(safe-area-inset-right), 50% - 13rem) 0 max(0.75rem, env(safe-area-inset-left), 50% - 13rem);
-  background: var(--card); border-top: 1px solid var(--line);
+  position: fixed; inset: auto calc(0.9rem + env(safe-area-inset-right)) var(--under-tabs) calc(0.9rem + env(safe-area-inset-left)); z-index: 5;
+  max-width: 25rem; height: 64px; margin: 0 auto; padding: 4px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.tabs a { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 57px; color: var(--quiet); text-decoration: none; font-size: 0.68rem; font-weight: 500; letter-spacing: 0; }
+/* The glass is a layer of its own, because glass inside glass cannot see the page behind. It darkens what is under it, so that the labels stay clear over a pale cover. */
+.tabs::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 32px; background: rgb(38 40 45 / 0.55);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8) brightness(0.7); backdrop-filter: blur(18px) saturate(1.8) brightness(0.7);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.14), inset 0 1px 0.5px rgb(255 255 255 / 0.2), 0 8px 28px rgb(0 0 0 / 0.35);
+}
+.tabs a { display: grid; justify-items: center; align-content: center; gap: 2px; border-radius: 28px; color: var(--ink); text-decoration: none; font-size: 0.68rem; font-weight: 600; letter-spacing: 0; transition: color 0.25s, scale 0.3s var(--ease); }
 .tabs svg { width: 24px; height: 24px; }
-.tabs [aria-current] { color: var(--accent); }
+.tabs .near { color: #b5cfee; }
+.tabs.lifted .near { scale: 1.1; }
+.lens {
+  position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 4); border-radius: 28px; pointer-events: none;
+  background: rgb(255 255 255 / 0.1); transform: translateX(calc(var(--at, 0) * 100%));
+  transition: transform 0.45s cubic-bezier(0.3, 1.25, 0.5, 1), scale 0.3s var(--ease), background 0.3s, box-shadow 0.3s;
+}
+/* Lifted, it is clear glass: larger than the bar, bright at its rim, and what is under it shows through more vividly. */
+.lifted .lens {
+  scale: 1.12 1.24; background: linear-gradient(rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.03) 45%, rgb(255 255 255 / 0.08));
+  -webkit-backdrop-filter: brightness(1.2) saturate(1.5); backdrop-filter: brightness(1.2) saturate(1.5);
+  box-shadow: inset 0 0 0 0.75px rgb(255 255 255 / 0.3), inset 0 1.5px 1.5px rgb(255 255 255 / 0.45), inset 0 -1.5px 2px rgb(255 255 255 / 0.18), inset 0 0 10px rgb(255 255 255 / 0.08), 0 6px 18px rgb(0 0 0 / 0.3);
+}
+.held .lens { transition: scale 0.3s var(--ease), background 0.3s, box-shadow 0.3s; }
 .tabbed main { padding-bottom: calc(var(--tabs) + 7rem); }
 .tabbed { scroll-padding-bottom: calc(var(--tabs) + 6rem); }
 .tabbed .mini, .tabbed .compare { bottom: calc(var(--tabs) + 0.5rem); }
@@ -342,3 +363,4 @@ main:has(> .sample) > .back { z-index: 4; }
 .aside { display: grid; gap: 0.75rem; background: var(--fill); border-radius: 12px; padding: 1rem; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-transparency: reduce) { .tabs::before { background: var(--fill); -webkit-backdrop-filter: none; backdrop-filter: none; } }
