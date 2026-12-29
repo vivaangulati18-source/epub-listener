@@ -18,18 +18,18 @@ export interface VoiceSettings {
 /** The voice model chosen in phase 1. */
 export const MODEL_ID = 'kitten-2-nano';
 
-/** Every English voice in the model. The descriptions are its makers' own, shortened. */
-export const VOICES: { id: string; name: string; about: string }[] = [
-  { id: 'vincent', name: 'Vincent', about: 'hushed museum guide' },
-  { id: 'otis', name: 'Otis', about: 'rumbling blues musician' },
-  { id: 'danny', name: 'Danny', about: 'cheerful podcast host' },
-  { id: 'max', name: 'Max', about: 'energetic sports announcer' },
-  { id: 'grace', name: 'Grace', about: 'soothing nurse' },
-  { id: 'iris', name: 'Iris', about: 'hushed museum guide' },
-  { id: 'serena', name: 'Serena', about: 'gentle yoga instructor' },
-  { id: 'eleanor', name: 'Eleanor', about: 'somber historian' },
-  { id: 'martha', name: 'Martha', about: 'weathered radio journalist' },
-  { id: 'edith', name: 'Edith', about: 'soft, elderly grandmother' },
+/** Every English voice in the model. */
+export const VOICES: { id: string; name: string }[] = [
+  { id: 'vincent', name: 'Vincent' },
+  { id: 'otis', name: 'Otis' },
+  { id: 'danny', name: 'Danny' },
+  { id: 'max', name: 'Max' },
+  { id: 'grace', name: 'Grace' },
+  { id: 'iris', name: 'Iris' },
+  { id: 'serena', name: 'Serena' },
+  { id: 'eleanor', name: 'Eleanor' },
+  { id: 'martha', name: 'Martha' },
+  { id: 'edith', name: 'Edith' },
 ];
 
 export const LIMITS = {

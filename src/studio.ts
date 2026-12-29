@@ -202,7 +202,7 @@ const COLORS: Record<string, [string, string]> = {
 };
 const orb = h('div', { className: 'orb', 'aria-hidden': 'true' });
 const heroName = h('h2', {});
-const heroAbout = h('p', { className: 'quiet' });
+const heroMix = h('p', { className: 'quiet' });
 function updateHero(): void {
   const s = draft[draft.editing];
   const second = s.blend && s.mix > 0 ? s.blend : s.voice;
@@ -214,7 +214,7 @@ function updateHero(): void {
   set('--mix', `${Math.round((s.blend ? 1 - s.mix : 0.5) * 100)}%`);
   heroName.textContent = nameOf(s);
   const made = describeVoice(s);
-  heroAbout.textContent = made === heroName.textContent ? (VOICES.find((v) => v.id === s.voice)?.about ?? '') : made;
+  heroMix.textContent = made === heroName.textContent ? '' : made; // Which voices it is made from, unless the name says so already.
 }
 
 /** Radio buttons drawn as a segmented control. */
@@ -356,7 +356,7 @@ function render(): void {
   updateHero();
   root.replaceChildren(
     h('header', { className: 'unseen' }, h('h1', { tabIndex: -1 }, 'Voices')),
-    h('div', { className: 'hero' }, orb, heroName, heroAbout),
+    h('div', { className: 'hero' }, orb, heroName, heroMix),
     voiceRow(), presetRow(), adjustCard(), passageCard(), savedCard());
   for (const [id, left] of scrolled) document.getElementById(id)!.scrollLeft = left;
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });

@@ -295,7 +295,6 @@ main:has(> .sample) > .back { z-index: 4; }
 .studio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .hero { display: grid; justify-items: center; text-align: center; gap: 0.2rem; margin-top: 1rem; }
 .hero h2 { font-size: 1.8rem; margin-top: 1.2rem; }
-.hero .quiet::first-letter { text-transform: uppercase; }
 .orb {
   position: relative; width: 168px; height: 168px; border-radius: 50%; overflow: hidden; isolation: isolate;
   background: linear-gradient(115deg, var(--b), var(--b) calc(var(--mix) - 30%), var(--d) calc(var(--mix) + 30%));
