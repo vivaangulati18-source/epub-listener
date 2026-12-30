@@ -1,10 +1,10 @@
 import type { Model } from './models';
-import type { Backend, TTSEngine } from './types';
+import type { Backend, Limits, TTSEngine } from './types';
 import { PhononEngine } from './phonon';
 import { OnnxEngine } from './onnx';
 
-export function createEngine(model: Model, backend: Backend): TTSEngine {
-  return model.kind === 'phonon' ? new PhononEngine(model, backend) : new OnnxEngine(model, backend);
+export function createEngine(model: Model, backend: Backend, limits?: Limits): TTSEngine {
+  return model.kind === 'phonon' ? new PhononEngine(model, backend) : new OnnxEngine(model, backend, limits);
 }
 
 export const hasWebGPU = (): boolean => 'gpu' in navigator;

@@ -174,6 +174,9 @@ Checked in December 2026.
 ## Known limits
 
 - Speech is only made while the app is open with the screen on. iOS pauses web pages in the background.
+- ONNX Runtime reserves 4 GB of shared memory, which iPhones may refuse (“RangeError: Out of memory”), above all after a reload or a
+  second start. The voice needs under 200 MB, so `scripts/copy-runtime.mjs` makes the limit adjustable, and `src/speech/voicebox.ts` asks
+  for 512 MB, then less.
 - iOS can close a page that uses too much memory, without an error. The app notices on the next launch.
 - Before iOS 27, only Phonon can try WebGPU; Supertonic needs a feature that iOS 27 added. Kokoro and Kitten
   always use WebAssembly: Kokoro's WebGPU version is 325 MB and is reported to crash iPhone Safari, and

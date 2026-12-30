@@ -3,7 +3,7 @@ import { keep } from '../lib/local';
 import { createEngine } from '../engine';
 import { downloadModel } from '../engine/download';
 import { modelById } from '../engine/models';
-import type { TTSEngine } from '../engine/types';
+import type { Limits, TTSEngine } from '../engine/types';
 import { tooShort } from '../lib/text';
 import { MODEL_ID, type VoiceSettings, speakOptions } from '../voice/settings';
 import { ToneFilter } from '../voice/tone';
@@ -17,6 +17,24 @@ const LEVELS_KEY = 'epub-listener.levels';
 /** Spoken once by each new voice, to learn how loud it is. */
 const SAMPLE = 'The lamp was still burning when they reached the house. Nobody spoke, and the rain had almost stopped.';
 
+/**
+ * What to ask the phone for, and what to settle for if it refuses. The voice uses just under 200 MB however long the text.
+ * iPhones set the whole amount aside at once, and are slow to take back what an earlier voice, or the app before a reload, had.
+ */
+const MB = 16; // In pages of 64 KB.
+const LIMITS: Limits[] = [{ pages: 512 * MB, threads: 3 }, { pages: 320 * MB, threads: 3 }, { pages: 256 * MB, threads: 1 }];
+/** How long to wait before each of those, so that memory can be handed back. */
+const WAITS = [0, 1500, 4000];
+/** After closing a voice, before loading another. */
+const SETTLE = 700;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The phone would not give the voice the memory it needs. */
+export class MemoryError extends Error {
+  override message = 'Your phone is short of memory. Close this app fully by swiping it away, then open it again. Closing other apps helps too.';
+}
+const shortOfMemory = (error: unknown): boolean => /out of memory|bad_alloc|allocat|RangeError/i.test(String(error));
+
 export interface Speech {
   pcm: Float32Array;
   /** True when words may be missing even after a second try. */
@@ -28,7 +46,8 @@ export class Voicebox {
   #last: Promise<unknown> = Promise.resolve();
   rate = 24000;
 
-  constructor(private readonly create: () => TTSEngine = () => createEngine(modelById(MODEL_ID), 'wasm')) {}
+  constructor(private readonly create: (limits: Limits) => TTSEngine = (limits) => createEngine(modelById(MODEL_ID), 'wasm', limits)) {}
+  #closed = -Infinity;
 
   /** Download if needed, and load. */
   ready(signal: AbortSignal, onProgress: OnProgress = () => {}): Promise<TTSEngine> {
@@ -36,15 +55,21 @@ export class Voicebox {
       const loading = (async () => {
         await downloadModel(modelById(MODEL_ID), (f) => f < 1 && onProgress('Downloading the voice', f), signal);
         onProgress('Loading the voice');
-        const engine = this.create();
-        try {
-          await engine.load();
-        } catch (error) {
-          engine.dispose();
-          throw new Error(`The voice model could not start. ${error instanceof Error ? error.message : error}`);
+        const wait = this.#closed + SETTLE - performance.now();
+        if (wait > 0) await pause(wait);
+        for (const [i, limits] of LIMITS.entries()) {
+          if (WAITS[i]) await pause(WAITS[i]);
+          const engine = this.create(limits);
+          try {
+            await engine.load();
+            this.rate = engine.sampleRate;
+            return engine;
+          } catch (error) {
+            engine.dispose();
+            if (!shortOfMemory(error)) throw new Error(`The voice model could not start. ${error instanceof Error ? error.message : error}`);
+          }
         }
-        this.rate = engine.sampleRate;
-        return engine;
+        throw new MemoryError();
       })();
       this.#engine = loading;
       loading.catch(() => {
@@ -74,6 +99,7 @@ export class Voicebox {
         if (pcm.length > best.length) best = pcm as Float32Array<ArrayBuffer>;
       } catch (error) {
         signal.throwIfAborted();
+        if (error instanceof MemoryError) throw error; // It has been tried enough already.
         failure = error;
       }
       this.release(); // A fresh start clears whatever went wrong.
@@ -121,6 +147,7 @@ export class Voicebox {
 
   /** Hand the model's memory back. It loads again when next needed. */
   release(): void {
+    if (this.#engine) this.#closed = performance.now();
     void this.#engine?.then((engine) => engine.dispose(), () => {});
     this.#engine = null;
   }

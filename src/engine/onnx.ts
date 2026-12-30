@@ -1,6 +1,6 @@
 import type { Model } from './models';
 import { filesFor } from './models';
-import type { Backend, SpeakOptions, TTSEngine } from './types';
+import type { Backend, Limits, SpeakOptions, TTSEngine } from './types';
 import type { WorkerReply, WorkerRequest } from './onnx.worker';
 
 const THREADS = 3; // The iPhone's two fast cores plus one; more tends to wait on the slow cores.
@@ -15,6 +15,7 @@ export class OnnxEngine implements TTSEngine {
   constructor(
     private readonly model: Model,
     readonly backend: Backend,
+    private readonly limits?: Limits,
   ) {}
 
   #send(message: WorkerRequest): void {
@@ -41,7 +42,8 @@ export class OnnxEngine implements TTSEngine {
         type: 'load',
         kind: this.model.kind,
         backend: this.backend,
-        threads: self.crossOriginIsolated ? Math.min(THREADS, navigator.hardwareConcurrency || 1) : 1,
+        threads: self.crossOriginIsolated ? Math.min(this.limits?.threads ?? THREADS, navigator.hardwareConcurrency || 1) : 1,
+        pages: this.limits?.pages,
         urls: Object.fromEntries(filesFor(this.model).map((f) => [f.key, f.url])),
         base: new URL('./', document.baseURI).href,
       });

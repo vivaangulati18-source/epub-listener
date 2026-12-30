@@ -11,7 +11,7 @@ import { stretchPauses } from '../voice/pauses';
 type Style = Pick<SpeakOptions, 'fastStart' | 'blend' | 'pace' | 'pause'>;
 
 export type WorkerRequest =
-  | { type: 'load'; kind: EngineKind; backend: Backend; threads: number; urls: Record<string, string>; base: string }
+  | { type: 'load'; kind: EngineKind; backend: Backend; threads: number; pages?: number; urls: Record<string, string>; base: string }
   | ({ type: 'speak'; text: string; voice: string } & Style)
   | { type: 'cancel' };
 
@@ -51,7 +51,8 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
 };
 
 async function load(request: LoadRequest): Promise<void> {
-  const { kind, backend, threads, urls, base } = request;
+  const { kind, backend, threads, pages, urls, base } = request;
+  (globalThis as { wasmPages?: number }).wasmPages = pages; // Read by the runtime. See scripts/copy-runtime.mjs.
   const jspi = backend === 'webgpu';
   ort = (jspi ? await import('onnxruntime-web/jspi') : await import('onnxruntime-web/wasm')) as typeof Ort;
   const file = `${base}${__ORT_DIR__}ort-wasm-simd-threaded${jspi ? '.jspi' : ''}`;

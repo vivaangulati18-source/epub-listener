@@ -3,7 +3,7 @@ import type { TTSEngine } from '../src/engine/types';
 import { PLAIN } from '../src/voice/settings';
 
 vi.mock('../src/engine/download', () => ({ downloadModel: async () => ({}) }));
-const { Voicebox } = await import('../src/speech/voicebox');
+const { MemoryError, Voicebox } = await import('../src/speech/voicebox');
 
 type Act = 'speak' | 'crash' | 'short' | 'stuck' | 'noise';
 /** An engine that follows a script, one act per request. */
@@ -55,6 +55,32 @@ describe('the voice', () => {
   it('says why when it fails twice, and flags words that may be missing', async () => {
     await expect(say(box('crash', 'crash').voice)).rejects.toThrow(/twice.*out of memory/);
     expect(await say(box('short', 'short').voice)).toMatchObject({ doubtful: true });
+  });
+
+  it('settles for less memory when the phone refuses, and says what to do when it always does', async () => {
+    vi.useFakeTimers();
+    const refusing = (times: number) => {
+      const asked: number[] = [];
+      const { voice } = box();
+      const good = (voice as unknown as { create: () => TTSEngine }).create;
+      return { asked, voice: new Voicebox(({ pages }) => {
+        asked.push(pages / 16);
+        return { ...good(), load: async () => {
+          if (asked.length <= times) throw new Error('no available backend found. ERR: [wasm] RangeError: Out of memory');
+        } };
+      }) };
+    };
+    const twice = refusing(2);
+    const speech = say(twice.voice);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect((await speech).pcm.length).toBe(48000);
+    expect(twice.asked).toEqual([512, 320, 256]);
+
+    const always = refusing(99);
+    const failed = expect(say(always.voice)).rejects.toThrow(MemoryError);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await failed;
+    expect(always.asked.length).toBe(3);
   });
 
   it('stops when asked, without trying again', async () => {
