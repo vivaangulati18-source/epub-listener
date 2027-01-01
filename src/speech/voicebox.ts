@@ -20,9 +20,10 @@ const SAMPLE = 'The lamp was still burning when they reached the house. Nobody s
 /**
  * What to ask the phone for, and what to settle for if it refuses. The voice uses just under 200 MB however long the text.
  * iPhones set the whole amount aside at once, and are slow to take back what an earlier voice, or the app before a reload, had.
+ * Two threads, because a third makes speech a quarter faster for a fifth more work, and it is fast enough without.
  */
 const MB = 16; // In pages of 64 KB.
-const LIMITS: Limits[] = [{ pages: 512 * MB, threads: 3 }, { pages: 320 * MB, threads: 3 }, { pages: 256 * MB, threads: 1 }];
+const LIMITS: Limits[] = [{ pages: 512 * MB, threads: 2 }, { pages: 320 * MB, threads: 2 }, { pages: 256 * MB, threads: 1 }];
 /** How long to wait before each of those, so that memory can be handed back. */
 const WAITS = [0, 1500, 4000];
 /** After closing a voice, before loading another. */

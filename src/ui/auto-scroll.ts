@@ -15,12 +15,13 @@ export function autoScroller(text: HTMLElement, speed: () => number): { node: HT
   };
   const step = (now: number) => {
     if (!running) return;
+    requestAnimationFrame(step);
+    if (now - before < 30) return; // 30 steps a second look the same at this pace, for half the work or less.
     if (!text.isConnected || scrollY + innerHeight >= document.documentElement.scrollHeight - 1) return set(false);
     if (Math.abs(scrollY - at) > 2) at = scrollY; // Moved by something else.
     at += Math.min(0.1, (now - before) / 1000) * speed();
     before = now;
     scrollTo({ top: at, behavior: 'instant' });
-    requestAnimationFrame(step);
   };
   const set = (on: boolean) => {
     if (running === on) return;

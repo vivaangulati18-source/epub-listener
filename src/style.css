@@ -296,6 +296,9 @@ main:has(> .sample) > .back { z-index: 4; }
 #player { display: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+.rest { position: fixed; inset: 0; z-index: 50; display: grid; align-content: center; justify-items: center; gap: 0.5rem; padding: 2rem; border-radius: 0; background: #000; color: #55585d; font-size: 0.85rem; font-weight: 500; text-align: center; }
+.rest[hidden] { display: none; }
+
 /* The four main screens */
 .tabs {
   position: fixed; inset: auto calc(0.9rem + env(safe-area-inset-right)) var(--under-tabs) calc(0.9rem + env(safe-area-inset-left)); z-index: 5;
@@ -338,9 +341,10 @@ main:has(> .sample) > .back { z-index: 4; }
   background: linear-gradient(115deg, var(--b), var(--b) calc(var(--mix) - 30%), var(--d) calc(var(--mix) + 30%));
   transition: transform 0.6s var(--ease);
 }
-.orb::before, .orb::after { content: ''; position: absolute; border-radius: 50%; filter: blur(22px); animation: drift 16s linear infinite; animation-play-state: paused; }
-.orb::before { inset: -12% 32% 30% -12%; background: var(--a); transform-origin: 75% 78%; }
-.orb::after { inset: 36% -8% -10% 36%; background: var(--c); transform-origin: 22% 22%; opacity: 0.85; }
+/* Soft edges come from gradients: a blur would be worked out again for every frame. */
+.orb::before, .orb::after { content: ''; position: absolute; border-radius: 50%; animation: drift 16s linear infinite; animation-play-state: paused; }
+.orb::before { inset: -45% -1% -3% -45%; background: radial-gradient(closest-side, color-mix(in srgb, var(--a) 94%, transparent), color-mix(in srgb, var(--a) 82%, transparent) 32%, color-mix(in srgb, var(--a) 45%, transparent) 55%, color-mix(in srgb, var(--a) 15%, transparent) 77%, transparent); transform-origin: 63.5% 65.5%; }
+.orb::after { inset: 3% -41% -43% 3%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 94%, transparent), color-mix(in srgb, var(--c) 82%, transparent) 32%, color-mix(in srgb, var(--c) 45%, transparent) 55%, color-mix(in srgb, var(--c) 15%, transparent) 77%, transparent); transform-origin: 35.5% 35.3%; opacity: 0.85; }
 .orb.sounding { transform: scale(1.05); }
 .orb.sounding::before, .orb.sounding::after { animation-duration: 7s; animation-play-state: running; }
 .orb.making::before, .orb.making::after { animation-duration: 2.4s; animation-play-state: running; }

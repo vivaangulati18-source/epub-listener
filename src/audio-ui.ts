@@ -21,9 +21,14 @@ export const setLive = (update: () => void): void => {
   live = update;
 };
 preparer.onchange = () => live();
+/** Whether anyone can see the screen. Nothing is drawn while they cannot. */
+let seen: () => boolean = () => true;
+export const setSeen = (test: () => boolean): void => {
+  seen = test;
+};
 preparer.ontrack = (id, track) => {
   tracks.get(id)?.set(track.chapter, track);
-  live();
+  if (seen()) live();
 };
 
 export const megabytes = (bytes: number): string => (bytes < 950_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);

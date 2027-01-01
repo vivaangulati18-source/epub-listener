@@ -1,7 +1,7 @@
 import '@fontsource/opendyslexic/latin-400.css';
 import './style.css';
 import {
-  bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, loadedTrack, preparer, reason, setLive, wordsScreen,
+  bookAudio, chapterAudio, chapterStatus, forgetTracks, loadTracks, loadedTrack, preparer, reason, setLive, setSeen, wordsScreen,
 } from './audio-ui';
 import {
   type Book, coverOf, importBook, listBooks, minutesFor, openBook, progress, removeBook, saveBook, wordsIn,
@@ -21,6 +21,7 @@ import { type Child, card, h } from './ui/dom';
 import { autoScroller } from './ui/auto-scroll';
 import { backLink, booksIcon, pencilIcon, playIcon, plusIcon, textIcon } from './ui/icons';
 import { type Pager, pager } from './ui/pager';
+import { restScreen } from './ui/rest';
 import { type ReadingView, type Spot, scrollView } from './ui/reading-view';
 import { tabBar } from './ui/tabs';
 import { loadLibrary } from './voice/library';
@@ -204,7 +205,7 @@ function bookScreen(book: Book): Child[] {
   };
   refresh();
   setLive(refresh);
-  if (needsVoice(book)) void preparer.warm();
+  if (needsVoice(book) && !book.place?.eye) void preparer.warm(); // Not for someone who is reading it by eye: loading the voice is hard work.
   const foreign = book.language && !['en', 'eng', 'und', 'mul'].includes(book.language);
   return [
     h('div', { className: 'bar' }, backLink('your library', '#library'),
@@ -465,19 +466,49 @@ document.body.append(mini.node, tabs.node);
 const drawMini = () => mini.update(location.hash === '#play' || ['', '#studio'].includes(location.hash) && !player.playing, () => cover(player.book!));
 /** Keeps the player's screen, the small bar and the lock screen up to date. */
 let deck: () => void = () => {};
+const rest = restScreen({
+  may: () => preferences().dim && !!preparer.work && !document.hidden && !document.documentElement.classList.contains('reader') && !document.querySelector('dialog[open]'),
+  status: () => {
+    const { work } = preparer;
+    return work ? `${work.book.chapters[work.chapter].title} · ${Math.round(work.fraction * 100)}%` : '';
+  },
+  onwake: () => catchUp(),
+});
+const unseen = () => document.hidden || rest.resting();
+setSeen(() => !unseen());
 const refreshPlayer = () => {
   if (player.playing && sampleSounding()) hushStudio(); // Started again from the lock screen, for example.
-  deck();
-  follow();
-  live();
-  drawMini();
+  if (!unseen()) {
+    deck();
+    follow();
+    live();
+    drawMini();
+  }
   describe(player.book ? covers.get(player.book.id) : undefined);
 };
 player.onchange = refreshPlayer;
-preparer.onchange = ((before) => () => {
-  before();
+let second = -1;
+player.ontick = () => {
+  if (unseen()) return;
+  follow();
+  if (second === (second = Math.floor(player.seconds))) return; // Everything else shows whole seconds.
+  deck();
   drawMini();
-})(preparer.onchange);
+};
+const redrawWork = preparer.onchange;
+preparer.onchange = () => {
+  rest.update();
+  if (unseen()) return;
+  redrawWork();
+  drawMini();
+};
+/** Nothing is drawn while the screen is locked or resting, so catch up afterwards. */
+const catchUp = () => {
+  if (unseen()) return;
+  redrawWork();
+  refreshPlayer();
+};
+document.addEventListener('visibilitychange', catchUp);
 preparer.ontrack = ((before) => (id, track) => {
   before(id, track);
   const book = books.find((b) => b.id === id);

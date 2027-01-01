@@ -174,6 +174,9 @@ Checked in December 2026.
 ## Known limits
 
 - Speech is only made while the app is open with the screen on. iOS pauses web pages in the background.
+- Battery: the voice runs on two threads, because each extra one costs more power than the time it saves (processor time per second of
+  speech, measured on a desktop: 0.36 s with one, 0.43 s with two, 0.52 s with three). Nothing is drawn while the phone is locked, and
+  `src/ui/rest.ts` turns the page black while chapters are made and nobody is touching the phone.
 - ONNX Runtime reserves 4 GB of shared memory, which iPhones may refuse (“RangeError: Out of memory”), above all after a reload or a
   second start. The voice needs under 200 MB, so `scripts/copy-runtime.mjs` makes the limit adjustable, and `src/speech/voicebox.ts` asks
   for 512 MB, then less.

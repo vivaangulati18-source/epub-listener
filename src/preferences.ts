@@ -52,6 +52,8 @@ export interface Preferences extends Record<Range, number> {
   justify: boolean;
   /** Keep the paragraph being spoken on the screen. */
   follow: boolean;
+  /** Turn the page black while chapters are made and the phone is not touched. */
+  dim: boolean;
   back: number;
   forward: number;
 }
@@ -59,10 +61,10 @@ export interface Preferences extends Record<Range, number> {
 export const DEFAULTS: Preferences = {
   size: 19, line: 1.6, gap: 1, margin: 24, ink: 90,
   view: 'pages', font: 'serif', shade: 'charcoal', tint: 'neutral', scroll: 'off',
-  indent: false, justify: false, follow: true, back: 15, forward: 30,
+  indent: false, justify: false, follow: true, dim: true, back: 15, forward: 30,
 };
 /** What “Reset” puts back on the Reading screen. The listening choices are not on it. */
-const LISTENING = ['follow', 'back', 'forward'] as const;
+const LISTENING = ['follow', 'dim', 'back', 'forward'] as const;
 
 /** Make what was read from storage safe to use, whatever it holds. */
 export function parsePreferences(json: string | null): Preferences {
@@ -83,7 +85,7 @@ export function parsePreferences(json: string | null): Preferences {
     size: range('size'), line: range('line'), gap: range('gap'), margin: range('margin'), ink: range('ink'),
     view: pick(raw.view, VIEWS, DEFAULTS.view), font: pick(raw.font, FONTS, DEFAULTS.font), shade: pick(raw.shade, SHADES, DEFAULTS.shade),
     tint: pick(raw.tint, INKS, DEFAULTS.tint), scroll: pick(raw.scroll, SCROLLS, DEFAULTS.scroll),
-    indent: flag(raw.indent, DEFAULTS.indent), justify: flag(raw.justify, DEFAULTS.justify), follow: flag(raw.follow, DEFAULTS.follow),
+    indent: flag(raw.indent, DEFAULTS.indent), justify: flag(raw.justify, DEFAULTS.justify), follow: flag(raw.follow, DEFAULTS.follow), dim: flag(raw.dim, DEFAULTS.dim),
     back: skip(raw.back, DEFAULTS.back), forward: skip(raw.forward, DEFAULTS.forward),
   };
 }

@@ -79,6 +79,8 @@ export class Player {
   sleep: Sleep = null;
   rate = 1;
   onchange: () => void = () => {};
+  /** Time has passed and nothing else has changed. Happens about four times a second. */
+  ontick: () => void = () => this.onchange();
 
   #source: Source | null = null;
   /** The next thing to play, ready beforehand so that switching is immediate. */
@@ -447,7 +449,7 @@ export class Player {
     if (this.playing && Date.now() - this.#savedAt >= SAVE_EVERY_MS) this.#save();
     this.#checkSleep();
     this.#plan();
-    this.onchange();
+    this.ontick();
   }
 
   #checkSleep(): void {
