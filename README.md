@@ -70,6 +70,7 @@ in the other, so pick one and stay with it.
 | Making audio: queue, voice, joins, resuming | `src/speech/preparer.ts`, `voicebox.ts`, `narrate.ts`, `finish.ts` |
 | Storage: limits, clean-up, settings | `src/storage-ui.ts`, `src/books/room.ts`, `src/settings.ts` |
 | Turning pages, and scrolling | `src/ui/pager.ts`, `src/ui/reading-view.ts` |
+| How chapters and the player open and close | `src/ui/motion.ts` |
 | Reading and listening settings, auto-scroll | `src/preferences.ts`, `src/preferences-ui.ts`, `src/ui/auto-scroll.ts` |
 | Playing: places, chapters, sleep timer, lock screen | `src/player/` |
 | Compressing and saving audio | `src/audio/`, `src/books/tracks.ts` |
@@ -119,6 +120,7 @@ recordings are brought to the same loudness, since louder voices otherwise seem 
 - Reading settings (text size, font, spacing, margins, indent, page shade, text colour and brightness, auto-scroll) apply to
   chapters only. The “Aa” button in a chapter opens them too.
   The bar is hidden in the player and while reading.
+- A chapter and the player grow out of what was tapped, and shrink back into it. With Reduce Motion on, or before iOS 18, they simply appear.
 - A book keeps playing on every screen. Playing a sample under Voices pauses it. Samples and chapters share one
   copy of the voice and take turns, so chapters are still being made meanwhile.
 

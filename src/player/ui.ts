@@ -80,6 +80,7 @@ function playButton(className: string): { node: HTMLButtonElement; update: () =>
   let shown: boolean | null = null;
   return { node, update: () => {
     if (shown === player.playing) return;
+    node.classList.toggle('swap', shown !== null); // Not the first time, when nothing has changed yet.
     shown = player.playing;
     node.replaceChildren(shown ? pauseIcon() : playIcon());
     node.setAttribute('aria-label', shown ? 'Pause' : 'Play');
@@ -171,7 +172,7 @@ export function playerScreen(book: Book, cover: HTMLElement): { nodes: Child[]; 
   const update = () => {
     const { chapter, track } = player;
     const name = book.chapters[chapter]?.title ?? '';
-    if (title.textContent !== name) title.textContent = name;
+    if (title.textContent !== name) title.replaceChildren(title.textContent ? h('span', {}, name) : name); // A change of chapter fades in.
     const href = `#book/${book.id}/${chapter}`;
     if (text.getAttribute('href') !== href) text.setAttribute('href', href);
     play.update();

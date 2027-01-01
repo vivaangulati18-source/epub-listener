@@ -20,6 +20,7 @@ import { setUpServiceWorker } from './ui/service-worker';
 import { type Child, card, h } from './ui/dom';
 import { autoScroller } from './ui/auto-scroll';
 import { backLink, booksIcon, pencilIcon, playIcon, plusIcon, textIcon } from './ui/icons';
+import { closeScreen, fromBar, openScreen } from './ui/motion';
 import { type Pager, pager } from './ui/pager';
 import { restScreen } from './ui/rest';
 import { type ReadingView, type Spot, scrollView } from './ui/reading-view';
@@ -435,7 +436,10 @@ function chapterScreen(book: Book, index: number): Child[] {
     (error) => text.replaceChildren(h('p', { className: 'bad' }, reason(error))),
   );
   // Starts the voice without leaving the text. The bar at the bottom takes over from there.
-  const play = h('button', { className: 'round', 'aria-label': 'Listen to this chapter', onclick: () => listen(book, index, true) }, playIcon());
+  const play = h('button', { className: 'round', 'aria-label': 'Listen to this chapter', onclick: () => {
+    if (mini.node.hidden) mini.node.classList.add('rising');
+    listen(book, index, true);
+  } }, playIcon());
   const { lines } = SCROLLS[preferences().scroll];
   const scroller = lines > 0 && !paged ? autoScroller(text, () => lines * parseFloat(getComputedStyle(text).lineHeight)) : null;
   const voiced = () => player.playing && player.book === book && player.chapter === index;
@@ -457,13 +461,16 @@ function chapterScreen(book: Book, index: number): Child[] {
 /** Keeps the play button of Home, or of a chapter's text, up to date. */
 let live: () => void = () => {};
 let shown: string | null = null;
+/** The screen being shown. The address changes a moment before it does. */
+let drawn = location.hash;
 const scrolls = new Map<string, number>();
 
 const mini = miniPlayer();
 const tabs = tabBar();
 document.body.append(mini.node, tabs.node);
+for (const type of ['animationend', 'animationcancel']) mini.node.addEventListener(type, (event) => event.target === mini.node && mini.node.classList.remove('rising'));
 /** Home shows the current book already, and Voices is for trying voices out, so there it is only needed while the book plays. */
-const drawMini = () => mini.update(location.hash === '#play' || ['', '#studio'].includes(location.hash) && !player.playing, () => cover(player.book!));
+const drawMini = () => mini.update(drawn === '#play' || ['', '#studio'].includes(drawn) && !player.playing, () => cover(player.book!));
 /** Keeps the player's screen, the small bar and the lock screen up to date. */
 let deck: () => void = () => {};
 const rest = restScreen({
@@ -530,8 +537,45 @@ function goBack(event: Event): void {
   history.back();
 }
 
+function bookIn(hash: string): { book?: Book; index?: string } {
+  const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
+  return { book: books.find((b) => b.id === id), index };
+}
+
+/** Which screens lie on top of which: the player on a chapter, and a chapter on the rest. */
+function depth(hash: string): number {
+  if (hash === '#play') return player.book ? 2 : 0;
+  const { book, index } = bookIn(hash);
+  return book && index && book.chapters[Number(index)] ? 1 : 0;
+}
+
+/** The cover travels to the player and back. So does the play button, when the player comes from the small bar. */
+function sharedWithPlayer(bar: boolean): Record<string, Element | null> {
+  const from = drawn === '#play' ? app.querySelector('.deck') : bar ? mini.node : null;
+  return { cover: from ? from.querySelector('.cover') : app.querySelector('.about > .cover, .current .cover'), play: bar && from ? from.querySelector('.play, .small-play') : null };
+}
+
+/** Show the screen that the address asks for, moving there when it lies above or below this one. */
+function go(): void {
+  const before = shown ?? '';
+  const [from, to] = [depth(before), depth(location.hash)];
+  const draw = () => {
+    render();
+    if (from !== to) app.classList.remove('enter'); // The whole screen moves already.
+  };
+  const player = Math.max(from, to) === 2;
+  if (to > from) {
+    const bar = fromBar();
+    openScreen({ draw, shared: player ? () => sharedWithPlayer(bar) : undefined });
+  } else if (to < from) {
+    closeScreen({ draw, shared: player ? () => sharedWithPlayer(true) : undefined },
+      () => (player ? mini.node : app.querySelector(`.chapters a[href="${before}"]`)?.closest('li') ?? null));
+  } else draw();
+}
+
 function render(): void {
   const hash = location.hash;
+  drawn = hash;
   // Before the text is taken away. A link to “#” has already made the browser jump to the top, so that is no use.
   if (hash) savePlaceNow();
   savePlaceNow = () => {};
@@ -539,8 +583,7 @@ function render(): void {
   live = () => {};
   setLive(() => {});
   deck = () => {};
-  const [, id, index] = /^#book\/([\w-]+)(?:\/(\d+))?$/.exec(hash) ?? [];
-  const book = books.find((b) => b.id === id);
+  const { book, index } = bookIn(hash);
   const studio = hash === '#studio';
   if (!studio) leaveStudio();
   const screen = studio ? [studioScreen(() => player.playing && player.pause())] : hash === '#play' && player.book ? playScreen(player.book) : hash === '#words' ? [back(), ...wordsScreen()] : hash === '#storage' ? [back(), ...storageScreen(render)] : hash === '#reading' ? [back(), ...readingScreen(render)] : hash === '#listening' ? [back(), ...listeningScreen()] : book && index && book.chapters[Number(index)] ? chapterScreen(book, Number(index)) : book ? bookScreen(book) : hash === '#library' ? shelfScreen() : hash === '#settings' ? settingsScreen() : homeScreen();
@@ -563,7 +606,7 @@ function render(): void {
 addEventListener('scroll', () => shown !== null && scrolls.set(shown, scrollY), { passive: true });
 addEventListener('hashchange', () => {
   if (location.hash.startsWith('#book/')) notices = [];
-  render();
+  go();
 });
 document.body.append(picker);
 history.scrollRestoration = 'manual';

@@ -67,10 +67,11 @@ header p::first-letter, .about p::first-letter, .chapters small::first-letter { 
 button, .button {
   font: inherit; letter-spacing: inherit; font-weight: 600; min-height: 50px; padding: 0.6rem 1.25rem;
   border-radius: 12px; border: 0; background: var(--fill); color: var(--ink);
-  touch-action: manipulation; transition: transform 0.25s var(--ease), opacity 0.2s;
+  touch-action: manipulation; transition: transform 0.25s var(--ease), scale 0.25s var(--ease), opacity 0.2s;
 }
 .button { display: grid; place-items: center; text-decoration: none; }
 button:active, .button:active, .book:active { opacity: 0.7; }
+button.primary:active, .play:active, .small-play:active, .round:active { scale: 0.95; }
 button.primary { background: var(--accent); color: var(--on-accent); }
 button.danger { color: var(--bad); }
 button.play { min-width: 6rem; flex: none; }
@@ -390,6 +391,32 @@ html:has(.sheet[open]) { overflow: hidden; }
 .plain li { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; align-items: center; }
 .plain li > div { min-width: 0; overflow-wrap: anywhere; }
 .aside { display: grid; gap: 0.75rem; background: var(--fill); border-radius: 12px; padding: 1rem; }
+
+/* Opening and closing a chapter or the player. The screen on top is seen through an opening, which starts or ends at what was tapped. */
+::view-transition { background: var(--bg); pointer-events: none; }
+::view-transition-group(*) { animation-duration: 0.5s; animation-timing-function: var(--ease); }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: none; }
+[data-move='open']::view-transition-new(root) { animation: 0.5s var(--ease) both grow, 0.09s linear both fade; }
+[data-move='open']::view-transition-old(root) { animation: 0.4s var(--ease) both recede; }
+[data-move='close']::view-transition-group(*) { animation-duration: 0.42s; }
+[data-move='close']::view-transition-old(root) { z-index: 1; animation: 0.42s var(--ease) both shrink, 0.14s 0.16s linear both vanish; }
+[data-move='close']::view-transition-new(root) { animation: 0.42s var(--ease) both approach; }
+::view-transition-old(cover), ::view-transition-new(cover) { height: 100%; object-fit: cover; border-radius: 8px; }
+::view-transition-old(play), ::view-transition-new(play) { height: 100%; }
+@keyframes grow { from { clip-path: var(--opening); } to { clip-path: inset(0 round 0); } }
+@keyframes shrink { from { clip-path: inset(0 round 0); } to { clip-path: var(--opening); } }
+@keyframes recede { to { transform: scale(0.95); opacity: 0.35; } }
+@keyframes approach { from { transform: scale(0.95); opacity: 0.35; } }
+@keyframes vanish { to { opacity: 0; } }
+[data-move='open'].now .deck > :not(.art) { animation: lift 0.4s var(--ease) both; }
+[data-move='open'].now .deck > :nth-child(n + 3) { animation-delay: 0.04s; }
+[data-move='open'].now .deck > :nth-child(n + 4) { animation-delay: 0.08s; }
+@keyframes lift { from { opacity: 0; transform: translateY(14px); } }
+.swap svg { animation: swap 0.25s var(--ease); }
+.titles h1 span { animation: fade 0.4s; }
+.rising { animation: rise-in 0.45s var(--ease); }
+@keyframes rise-in { from { opacity: 0; transform: translateY(calc(100% + 1.5rem)); } }
+@keyframes swap { from { opacity: 0; scale: 0.6; } }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-transparency: reduce) { .tabs::before { background: var(--fill); -webkit-backdrop-filter: none; backdrop-filter: none; } }
