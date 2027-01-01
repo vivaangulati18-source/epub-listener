@@ -55,6 +55,8 @@ export type Sleep = { until: number } | 'chapter' | null;
 const SAVE_EVERY_MS = 4000;
 /** The silence a piece ends with is about this long, so a swap in it is not heard. */
 const PAUSE = 0.5;
+/** How long to wait for sound after asking for it. */
+const STUCK_MS = 3000;
 
 export const nextIncluded = (book: Book, after: number): number => book.chapters.findIndex((c, i) => i > after && c.include);
 
@@ -81,6 +83,8 @@ export class Player {
   onchange: () => void = () => {};
   /** Time has passed and nothing else has changed. Happens about four times a second. */
   ontick: () => void = () => this.onchange();
+  /** Something other than the app's own buttons stopped the sound: a call, or an AirPod taken out. */
+  onheld: () => void = () => {};
 
   #source: Source | null = null;
   /** The next thing to play, ready beforehand so that switching is immediate. */
@@ -99,6 +103,9 @@ export class Player {
   #failedAt: number | null = null;
   #early: ReturnType<typeof setTimeout> | undefined;
   #sleepTimer: ReturnType<typeof setTimeout> | undefined;
+  #stuckTimer: ReturnType<typeof setTimeout> | undefined;
+  /** It has been reopened once since play was asked for. Once more would be no use. */
+  #reopened = false;
 
   constructor(private readonly setup: PlayerSetup) {
     const { audio } = setup;
@@ -115,9 +122,7 @@ export class Player {
     on('pause', () => {
       // Also happens at the end of a file and when changing files, which are not the user's doing.
       if (this.#settling || audio.ended) return;
-      this.playing = false;
-      this.#save();
-      this.onchange();
+      this.#held();
     });
     on('error', () => {
       if (this.#failedAt !== null && Math.abs(this.#at - this.#failedAt) < 10) return this.#halt(`This chapter would not play (${audio.error?.message || `code ${audio.error?.code}`}).`);
@@ -189,6 +194,7 @@ export class Player {
     this.playing = true;
     this.message = '';
     this.#failedAt = null;
+    this.#reopened = false;
     this.#theirs = false;
     this.#aim();
     this.#save(); // First, so that making room knows which chapters are behind.
@@ -436,11 +442,37 @@ export class Player {
   }
 
   #start(): void {
-    this.setup.audio.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError' || !this.playing) return;
-      if (this.setup.audio.error) return; // The error event deals with it.
+    const { audio } = this.setup;
+    const turn = this.#turn;
+    const at = this.seconds;
+    clearTimeout(this.#stuckTimer);
+    this.#stuckTimer = setTimeout(() => {
+      if (turn !== this.#turn || !this.playing || this.waiting || this.#reopened || Math.abs(this.seconds - at) > 0.05) return;
+      // After a long pause iOS can say that it is playing when it is not. A fresh start from the same place puts that right.
+      this.#reopened = true;
+      this.#at = at;
+      this.#drop();
+      void this.#load();
+    }, STUCK_MS);
+    audio.play().catch((error: unknown) => {
+      if (!this.playing) return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        // Another file took over, or it was paused from outside before this one had begun.
+        if (turn === this.#turn && audio.paused && !audio.error) this.#held();
+        return;
+      }
+      if (audio.error) return; // The error event deals with it.
       this.#halt('iOS paused the sound. Tap play to carry on.');
     });
+  }
+
+  /** Stopped from outside. Everything stays open, to carry on from the same moment. */
+  #held(): void {
+    const mine = !this.playing;
+    this.playing = false;
+    this.#save();
+    if (!mine) this.onheld();
+    this.onchange();
   }
 
   #tick(): void {

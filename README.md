@@ -174,6 +174,9 @@ Checked in December 2026.
 ## Known limits
 
 - Speech is only made while the app is open with the screen on. iOS pauses web pages in the background.
+- AirPods: taking one out pauses the book and putting it back asks the app to play. iOS puts a silent web app to sleep within seconds,
+  and it then misses that (WebKit bug 243258), so `src/player/standby.ts` plays silence for up to 10 minutes after a pause that did not
+  come from the app's own button. It can be turned off in Settings → Listening.
 - Battery: the voice runs on two threads, because each extra one costs more power than the time it saves (processor time per second of
   speech, measured on a desktop: 0.36 s with one, 0.43 s with two, 0.52 s with three). Nothing is drawn while the phone is locked, and
   `src/ui/rest.ts` turns the page black while chapters are made and nobody is touching the phone.

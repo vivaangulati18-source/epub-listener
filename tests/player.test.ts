@@ -172,6 +172,39 @@ describe('playing a finished chapter', () => {
     expect(p.audio.currentTime).toBeGreaterThan(5);
   });
 
+  it('tells an AirPod coming out from a tap on pause, and carries on from the same moment', async () => {
+    const p = phone();
+    const held = vi.fn();
+    p.player.onheld = held;
+    p.tracks.set(0, track(0, 100));
+    p.player.open(p.book, 0);
+    await p.run(5);
+    p.audio.pause();
+    const at = p.audio.currentTime;
+    expect([held.mock.calls.length, p.saved.at(-1)!.seconds]).toEqual([1, at]);
+    await p.run(600);
+    p.player.play();
+    expect([p.audio.paused, p.audio.currentTime, p.audio.history.length]).toEqual([false, at, 2]); // The silence, then the chapter, once.
+    await p.run(1);
+    p.player.pause();
+    expect(held).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the file again at the same moment when iOS only pretends to play', async () => {
+    const p = phone();
+    p.tracks.set(0, track(0, 100));
+    p.player.open(p.book, 0);
+    await p.run(5);
+    p.audio.pause();
+    const at = p.audio.currentTime;
+    const real = p.audio.play;
+    p.audio.play = () => Promise.resolve(); // No sound, no error, no events.
+    p.player.play();
+    p.audio.play = real;
+    await vi.advanceTimersByTimeAsync(3100);
+    expect([p.audio.history.length, p.audio.paused, p.audio.currentTime]).toEqual([3, false, at]);
+  });
+
   it('opens a file again if iOS has let go of it, but only once', async () => {
     const p = phone();
     p.tracks.set(0, track(0, 100));

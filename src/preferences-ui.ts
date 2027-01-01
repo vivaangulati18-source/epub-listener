@@ -26,7 +26,7 @@ function slider(name: Range, label: string, describe: (value: number) => string)
   return h('div', { className: 'slider' }, h('div', { className: 'row' }, h('label', { htmlFor: name }, label), value), input);
 }
 
-function toggle(name: 'indent' | 'justify' | 'follow' | 'dim', label: string): HTMLElement {
+function toggle(name: 'indent' | 'justify' | 'follow' | 'dim' | 'resume', label: string): HTMLElement {
   const input = h('input', { type: 'checkbox', role: 'switch', checked: preferences()[name], onchange: () => setPreferences({ [name]: input.checked }) });
   return h('label', { className: 'switch' }, h('span', {}, label), input);
 }
@@ -96,6 +96,8 @@ export function listeningScreen(): Child[] {
       choice('Skip ahead', skips, preferences().forward, (n) => setPreferences({ forward: Number(n) }))),
     group('Text', toggle('follow', 'Follow the voice'),
       h('p', { className: 'quiet' }, 'Keeps the words being read aloud on the screen.')),
+    group('AirPods', toggle('resume', 'Carry on after a break'),
+      h('p', { className: 'quiet' }, 'Stays ready for 10 minutes after your AirPods come out, so that the book can carry on when you put them back.')),
     group('Battery', toggle('dim', 'Darken while preparing'),
       h('p', { className: 'quiet' }, 'The screen has to stay on while chapters are made. It goes black after 30 seconds without a touch. Tap to light it again.')),
   ];

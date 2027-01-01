@@ -71,10 +71,11 @@ export class LoudnessMeter {
 }
 
 /** A tenth of a second of nothing. Playing it in response to a tap lets iOS play real sound later. */
-export function silentWav(): ArrayBuffer {
-  const bytes = new Uint8Array(44 + 1600);
+export function silentWav(seconds = 0.1): ArrayBuffer {
+  const size = Math.round(seconds * 8000) * 2;
+  const bytes = new Uint8Array(44 + size);
   const view = new DataView(bytes.buffer);
-  [0x46464952, 36 + 1600, 0x45564157, 0x20746d66, 16, 0x00010001, 8000, 16000, 0x00100002, 0x61746164, 1600]
+  [0x46464952, 36 + size, 0x45564157, 0x20746d66, 16, 0x00010001, 8000, 16000, 0x00100002, 0x61746164, size]
     .forEach((word, i) => view.setUint32(i * 4, word, true));
   return bytes.buffer;
 }

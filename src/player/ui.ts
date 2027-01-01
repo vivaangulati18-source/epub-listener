@@ -8,6 +8,7 @@ import { type Child, card, h } from '../ui/dom';
 import { backLink, pauseIcon, playIcon, skipIcon } from '../ui/icons';
 import { preferences } from '../preferences';
 import { savePlace } from './places';
+import { Standby } from './standby';
 import { type Place, Player, type Spot, fullLength } from './player';
 
 export const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -36,6 +37,7 @@ export const player = new Player({
   },
   finished: (book, chapter) => hooks.finished(book, chapter),
   prepare: (book, chapter, spot) => {
+    standby.prime(); // Play was tapped. Not sooner, or it would interrupt music from another app.
     const track = loadedTrack(book, chapter);
     const start = spot && mustStartAt(track, spot.block, spot.seconds) ? spot.block : undefined;
     if (track?.state !== 'done' || start !== undefined) preparer.urgent(book, chapter, start);
@@ -55,6 +57,9 @@ export const player = new Player({
     savePlace(book.id, place);
   },
 });
+const standby = new Standby(h('audio', { preload: 'auto' }), () => preferences().resume);
+player.onheld = () => standby.begin();
+audio.addEventListener('playing', () => standby.end());
 const savedRate = Number(localStorage.getItem(RATE_KEY));
 if (RATES.includes(savedRate)) player.setRate(savedRate);
 export function chooseRate(rate: number): void {
@@ -264,7 +269,11 @@ const handle = (action: MediaSessionAction, run: (details: MediaSessionActionDet
   } catch { /* Not every action exists in every version. */ }
 };
 handle('play', () => player.play());
-handle('pause', () => player.pause());
+handle('pause', () => {
+  const { playing } = player;
+  player.pause();
+  if (playing) standby.begin(); // From AirPods or the lock screen, which will want to start it again.
+});
 handle('seekbackward', () => player.skip(-preferences().back));
 handle('seekforward', () => player.skip(preferences().forward));
 handle('seekto', ({ seekTime }) => seekTime !== undefined && player.seek(document.hidden ? Math.max(player.offset, seekTime) : seekTime));
